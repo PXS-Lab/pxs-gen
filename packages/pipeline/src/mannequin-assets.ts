@@ -47,7 +47,7 @@ export interface SynthesizeRef1Options {
 }
 
 export interface SynthesizeRefActionOptions {
-  layout?: '1x4' | '2x4';
+  layout?: '1x2' | '1x4' | '2x4';
   background?: 'magenta' | 'transparent';
 }
 
@@ -56,6 +56,13 @@ const HEROIC_2X4_GEOMETRY = {
   centers: HEROIC_128_2X4_SLOTS.centers,
   rowBaseY: HEROIC_128_2X4_SLOTS.rowBaseY,
   scale: 10,
+};
+
+const HEROIC_256_1X4_GEOMETRY = {
+  grid: [512, 288] as const,
+  centers: [66, 192, 320, 446] as const,
+  baseY: 254,
+  scale: 8,
 };
 
 /** Frozen profile, preset-action and species inventory for `ref --list-profiles`. */
@@ -233,13 +240,43 @@ function compose2x4Grid(
   return grid;
 }
 
-/** Composes 4 selected strip frames (h0 = 0..3, h1 = 4..7) into the profile 1x4 virtual grid. */
-function compose1x4Grid(profile: RigProfile, sheet: DecodedPng, sheetRow: number, sheetFrameOffset: number): RgbaGrid {
+/** Composes 2 selected strip frames (h0 = 0..1, h1 = 2..3, h2 = 4..5, h3 = 6..7) into the profile 1x2 virtual grid. */
+function compose1x2Grid(profile: RigProfile, sheet: DecodedPng, sheetRow: number, sheetFrameOffset: number): RgbaGrid {
   const virtualGrid = profile.virtualGrid;
-  if (virtualGrid.layout !== '1x4' || virtualGrid.baseY === undefined) {
-    throw new Error(`profile ${profile.id} does not declare a 1x4 virtual grid with baseY`);
+  if (virtualGrid.layout !== '1x2' || virtualGrid.baseY === undefined) {
+    throw new Error(`profile ${profile.id} does not declare a 1x2 virtual grid with baseY`);
   }
   const grid = createMagentaGrid(virtualGrid.width, virtualGrid.height);
+  for (let slot = 0; slot < 2; slot += 1) {
+    placeSheetFrame(
+      sheet,
+      profile.cell,
+      sheetRow,
+      sheetFrameOffset + slot,
+      grid,
+      virtualGrid.centers[slot]!,
+      virtualGrid.baseY,
+      profile.footY,
+    );
+  }
+  return grid;
+}
+
+/** Composes 4 selected strip frames (h0 = 0..3, h1 = 4..7) into the profile 1x4 virtual grid (or explicit geometry). */
+function compose1x4Grid(
+  profile: RigProfile,
+  sheet: DecodedPng,
+  sheetRow: number,
+  sheetFrameOffset: number,
+  geometry?: { grid: readonly [number, number]; centers: readonly number[]; baseY: number },
+): RgbaGrid {
+  const virtualGrid = geometry ?? (profile.virtualGrid.layout === '1x4' && profile.virtualGrid.baseY !== undefined
+    ? { grid: [profile.virtualGrid.width, profile.virtualGrid.height] as const, centers: profile.virtualGrid.centers, baseY: profile.virtualGrid.baseY }
+    : undefined);
+  if (virtualGrid === undefined) {
+    throw new Error(`profile ${profile.id} does not declare a 1x4 virtual grid with baseY`);
+  }
+  const grid = createMagentaGrid(virtualGrid.grid[0], virtualGrid.grid[1]);
   for (let slot = 0; slot < 4; slot += 1) {
     placeSheetFrame(
       sheet,
@@ -314,12 +351,27 @@ export async function synthesizeRefAction(
   const resolvedDirection = resolveDirection(profile, direction);
   const requestedSpecies = validateSpecies(species);
   const archetype = (PROFILE_ARCHETYPE[profile.id] ?? profile.id) as ArchetypeId;
-  const isHeroic = profile.id === 'heroic_128' || profile.id === 'heroic_128_iso8';
+  const isHeroic128 = profile.id === 'heroic_128' || profile.id === 'heroic_128_iso8';
+  const isHeroic256 = profile.id === 'heroic_256' || profile.id === 'heroic_256_iso8';
   const background = options?.background ?? 'transparent';
-  if (options?.layout !== undefined && !isHeroic && options.layout !== profile.virtualGrid.layout) {
-    throw new Error(`layout ${options.layout} is unsupported for profile ${profile.id}; expected ${profile.virtualGrid.layout}`);
+  if (options?.layout !== undefined) {
+    if (isHeroic128) {
+      if (options.layout !== '1x4' && options.layout !== '2x4') {
+        throw new Error(`layout ${options.layout} is unsupported for profile ${profile.id}; expected 1x4 or 2x4`);
+      }
+    } else if (isHeroic256) {
+      if (options.layout !== '1x2' && options.layout !== '1x4') {
+        throw new Error(`layout ${options.layout} is unsupported for profile ${profile.id}; expected 1x2 or 1x4`);
+      }
+    } else if (options.layout !== profile.virtualGrid.layout) {
+      throw new Error(`layout ${options.layout} is unsupported for profile ${profile.id}; expected ${profile.virtualGrid.layout}`);
+    }
   }
-  const layout = isHeroic ? (options?.layout ?? '1x4') : profile.virtualGrid.layout;
+  const layout = isHeroic128
+    ? (options?.layout ?? '1x4')
+    : isHeroic256
+      ? (options?.layout ?? '1x2')
+      : profile.virtualGrid.layout;
 
   if (profile.id === 'side_chibi_64') {
     if (!Object.hasOwn(SIDE_CHIBI_64_ACTION_PRESETS, actionId)) {
@@ -355,7 +407,7 @@ export async function synthesizeRefAction(
   const prompts = buildDualPrompts({ kind: 'action', archetype, actionId, layout, direction: resolvedDirection, background });
   await mkdir(outDir, { recursive: true });
 
-  if (isHeroic) {
+  if (isHeroic128) {
     if (layout === '2x4') {
       const card = composeActionCard({
         archetype,
@@ -378,6 +430,36 @@ export async function synthesizeRefAction(
       writeFile(join(outDir, 'prompts.json'), canonicalStringify(prompts)),
     ]);
     return { files: ['ref2_h0.png', 'ref2_h1.png', 'prompts.json'] };
+  }
+
+  if (isHeroic256) {
+    if (layout === '1x4') {
+      const h0 = composeActionCard({
+        archetype, actionId, layout: '1x4',
+        grid: compose1x4Grid(profile, sheet, sheetRow, 0, HEROIC_256_1X4_GEOMETRY),
+        scale: HEROIC_256_1X4_GEOMETRY.scale,
+      });
+      const h1 = composeActionCard({
+        archetype, actionId, layout: '1x4',
+        grid: compose1x4Grid(profile, sheet, sheetRow, 4, HEROIC_256_1X4_GEOMETRY),
+        scale: HEROIC_256_1X4_GEOMETRY.scale,
+      });
+      await Promise.all([
+        writeFile(join(outDir, 'ref2_h0.png'), h0.png),
+        writeFile(join(outDir, 'ref2_h1.png'), h1.png),
+        writeFile(join(outDir, 'prompts.json'), canonicalStringify(prompts)),
+      ]);
+      return { files: ['ref2_h0.png', 'ref2_h1.png', 'prompts.json'] };
+    }
+    const cards = [0, 2, 4, 6].map((offset) => composeActionCard({
+      archetype, actionId, layout: '1x2',
+      grid: compose1x2Grid(profile, sheet, sheetRow, offset),
+    }));
+    await Promise.all([
+      ...cards.map((card, idx) => writeFile(join(outDir, `ref2_h${idx}.png`), card.png)),
+      writeFile(join(outDir, 'prompts.json'), canonicalStringify(prompts)),
+    ]);
+    return { files: ['ref2_h0.png', 'ref2_h1.png', 'ref2_h2.png', 'ref2_h3.png', 'prompts.json'] };
   }
 
   if (layout !== '2x4') {

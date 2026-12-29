@@ -7,7 +7,7 @@
 
 import { encodePng } from './png.ts';
 
-export type ArchetypeId = 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'side_chibi_64' | 'quad_pet_64';
+export type ArchetypeId = 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'heroic_256' | 'side_chibi_64' | 'quad_pet_64';
 export type PartKind = 'helm' | 'weapon' | 'shield' | 'cape' | 'generic';
 export type RgbTuple = readonly [number, number, number];
 
@@ -20,6 +20,7 @@ export interface RgbaGrid {
 export interface FaceBudget {
   id: ArchetypeId;
   cell: number;
+  grid1x2?: readonly [number, number];
   grid1x4: readonly [number, number];
   grid2x4?: readonly [number, number];
   proportions: string;
@@ -34,12 +35,20 @@ export const HEROIC_128_2X4_SLOTS = {
   yBounds: [0, 120, 240] as const,
 } as const;
 
+export const HEROIC_256_1X2_SLOTS = {
+  grid: [288, 216] as const,
+  centers: [72, 216] as const,
+  baseY: 196,
+  xBounds: [0, 144, 288] as const,
+} as const;
+
 export const FACE_BUDGET: Record<ArchetypeId, FaceBudget> = {
   chibi_24: { id: 'chibi_24', cell: 24, grid1x4: [72, 40], grid2x4: [78, 58], proportions: '~1.7-head micro chibi (~17-19 virtual pixel blocks tall, head ~9 blocks wide on a 72x40 1x4 grid or 78x58 2x4 grid)', faceRule: 'Clean 1x2 vertical dark pixel eyes + optional 1px blush. NO white sclera, NO eyebrows, NO mouth.' },
   chibi_32: { id: 'chibi_32', cell: 32, grid1x4: [96, 54], grid2x4: [104, 78], proportions: '~1.8-head ultra-cute chibi (~23-26 virtual pixel blocks tall, head ~11 blocks wide on a 96x54 1x4 grid or 104x78 2x4 grid)', faceRule: 'Clean 1x2 vertical dark pixel eyes + tiny 1px cheek blush only. NO white sclera, NO eyebrows, NO mouth.' },
   cozy_48: { id: 'cozy_48', cell: 48, grid1x4: [128, 72], grid2x4: [140, 105], proportions: '~2.2-head cozy indie RPG (~34-37 virtual pixel blocks tall, head ~13 blocks wide on a 128x72 1x4 grid or 140x105 2x4 grid)', faceRule: 'Clean 1x2 vertical dark pixel eyes (+ optional 1px blush). NO white sclera, NO thick eyebrows, NO cartoon mouth.' },
   studio_64: { id: 'studio_64', cell: 64, grid1x4: [160, 90], grid2x4: [180, 135], proportions: '~2.7-head lush studio RPG (~54-59 virtual pixel blocks tall, head ~17-19 blocks wide on a 160x90 1x4 grid, 180x135 2x4 grid, or exact 64x64 ref1)', faceRule: 'Expressive jewel 2x3 colored pixel eyes (dark top lash + colored iris + crisp 1px white specular catchlight) framed by cheek side-locks, soft colored closed 1px outline; ZERO cartoon mouth line, ZERO heavy eyebrows, NEVER simplify to 1x2 dot eyes.' },
   heroic_128: { id: 'heroic_128', cell: 128, grid1x4: [256, 144], grid2x4: HEROIC_128_2X4_SLOTS.grid, proportions: '~3.7-head tall heroic HD tactical pixel (~86-90 virtual pixel blocks tall, head ~21 blocks wide on a 256x144 1x4 grid or 320x240 2x4 grid)', faceRule: 'Clean HD pixel anime eyes, delicate eyebrows, and subtle composed mouth; crisp armor/garment folds.' },
+  heroic_256: { id: 'heroic_256', cell: 256, grid1x2: HEROIC_256_1X2_SLOTS.grid, grid1x4: [512, 288], proportions: '~3.7-head fine-pixel anime portrait sprite (~170-178 virtual pixel blocks tall, head ~42 blocks wide on a 288x216 1x2 grid or 512x288 1x4 grid)', faceRule: 'High-detail fine-pixel anime eyes (multi-tone iris, crisp lashes, white specular catchlight), delicate eyebrows, subtle composed mouth, and crisp 1px closed outline around hair strands and garment folds.' },
   side_chibi_64: { id: 'side_chibi_64', cell: 64, grid1x4: [192, 108], proportions: '~1.8-head super-deformed 2D side-scroller chibi (~54-58 virtual pixel blocks tall, huge wide head = 50% height, slim narrow body, chubby rounded hands, flat horizontal shoes on a 192x108 1x4 grid)', faceRule: 'Bright porcelain skin with soft rosy cheeks, big glossy anime eyes with white specular shine, tiny cute 1-2px neutral closed dot mouth (NO wide teeth grin!), glossy horizontal hair highlight band, crisp 1px PURE SOLID BLACK (#000000) outer outline around all hair, head, hands, body & shoes.' },
   quad_pet_64: { id: 'quad_pet_64', cell: 64, grid1x4: [200, 150], grid2x4: [200, 150], proportions: '~2-head stylized quadruped companion (~30-40 virtual pixel blocks wide, ~24-32 blocks tall on a 200x150 2x4 grid; compact rounded body, snout, four short legs, tail)', faceRule: 'Cute animal face: solid dark pixel eyes with 1px white catchlight, small dark nose, optional rosy cheek blush. NO humanoid face proportions, NO hair.' },
 };
@@ -51,6 +60,8 @@ interface CardGeometry {
   footY: number;
   centers: readonly number[];
   baseY: number;
+  centers1x2?: readonly number[];
+  baseY1x2?: number;
   centers2x4?: readonly number[];
   rowBaseY?: readonly number[];
 }
@@ -61,6 +72,7 @@ const CARD_GEOMETRY: Record<ArchetypeId, CardGeometry> = {
   cozy_48: { footY: 40, centers: [17, 48, 79, 110], baseY: 58, centers2x4: [18, 53, 88, 123], rowBaseY: [48, 100] },
   studio_64: { footY: 58, centers: [20, 60, 100, 140], baseY: 75, centers2x4: [23, 68, 113, 158], rowBaseY: [60, 127] },
   heroic_128: { footY: 110, centers: [33, 96, 160, 223], baseY: 127, centers2x4: HEROIC_128_2X4_SLOTS.centers, rowBaseY: HEROIC_128_2X4_SLOTS.rowBaseY },
+  heroic_256: { footY: 220, centers: [66, 192, 320, 446], baseY: 254, centers1x2: HEROIC_256_1X2_SLOTS.centers, baseY1x2: HEROIC_256_1X2_SLOTS.baseY },
   side_chibi_64: { footY: 59, centers: [24, 72, 120, 168], baseY: 92 },
   quad_pet_64: { footY: 51, centers: [25, 75, 125, 175], baseY: 62, centers2x4: [25, 75, 125, 175], rowBaseY: [62, 137] },
 };
@@ -78,7 +90,7 @@ export interface RefCardMeta {
   scale: number;
   width: number;
   height: number;
-  layout?: '1x4' | '2x4' | 'part-1x4';
+  layout?: '1x2' | '1x4' | '2x4' | 'part-1x4';
   actionId?: string;
   frames?: number;
   centers?: readonly number[];
@@ -156,28 +168,29 @@ export function composeRef1Card(options: ComposeRef1Options): RefCardOutput {
 export interface ComposeActionOptions {
   archetype?: ArchetypeId;
   actionId?: string;
-  layout?: '1x4' | '2x4';
+  layout?: '1x2' | '1x4' | '2x4';
   grid: RgbaGrid;
   scale?: number;
 }
 
-/** Composes a 3-greyscale RGBA virtual grid onto a ref2 action card (1x4 16:9 or 2x4 4:3). */
+/** Composes a 3-greyscale RGBA virtual grid onto a ref2 action card (1x2 4:3, 1x4 16:9, or 2x4 4:3). */
 export function composeActionCard(options: ComposeActionOptions): RefCardOutput {
   const archetype = options.archetype ?? 'studio_64';
   const layout = options.layout ?? '1x4';
   if (archetype === 'quad_pet_64' && layout !== '2x4') throw new Error(`layout ${layout} is unsupported for archetype quad_pet_64 (use 2x4)`);
   const face = FACE_BUDGET[archetype];
   const geom = CARD_GEOMETRY[archetype];
-  const expected = layout === '2x4' ? face.grid2x4 : face.grid1x4;
+  const expected = layout === '2x4' ? face.grid2x4 : layout === '1x2' ? face.grid1x2 : face.grid1x4;
   if (!expected) throw new Error(`layout ${layout} is unsupported for archetype ${archetype}`);
   checkGrid(options.grid, expected, `action ${layout}`);
-  const scale = options.scale ?? Math.max(10, Math.round(1920 / expected[0]));
+  const scale = options.scale ?? (archetype === 'heroic_256' && layout === '1x4' ? 8 : Math.max(10, Math.round(1920 / expected[0])));
   const image = renderCardImage(options.grid, scale);
   return outputFromGrid(image, {
     schemaVersion: 'pxs-ref/1', kind: 'ref2-action', mode: 'action', archetype,
     cell: face.cell, footY: geom.footY, grid: { width: expected[0], height: expected[1] }, scale,
-    layout, actionId: options.actionId ?? 'attack_sword_1', frames: layout === '2x4' ? 8 : 4,
-    centers: layout === '2x4' ? geom.centers2x4 : geom.centers, baseY: geom.baseY,
+    layout, actionId: options.actionId ?? 'attack_sword_1', frames: layout === '2x4' ? 8 : layout === '1x2' ? 2 : 4,
+    centers: layout === '2x4' ? geom.centers2x4 : layout === '1x2' ? geom.centers1x2 : geom.centers,
+    baseY: layout === '1x2' ? geom.baseY1x2 : geom.baseY,
     ...(layout === '2x4' ? { rowBaseY: geom.rowBaseY } : {}),
     ...(archetype === 'quad_pet_64' ? {} : { limbColors: LIMB_HEX }),
     background: '#ff00ff', faceBudget: face,
@@ -226,7 +239,7 @@ export interface PromptRequest {
   kind: 'ref1' | 'action' | 'part';
   archetype: ArchetypeId;
   actionId?: string;
-  layout?: '1x4' | '2x4';
+  layout?: '1x2' | '1x4' | '2x4';
   direction?: string;
   backView?: boolean;
   propScope?: 'none' | 'handheld';
@@ -268,8 +281,11 @@ function buildNb3Settings(
   cliPromptText: string,
 ): Nb3Settings {
   const thinkingLevel: 'medium' | 'high' = req.kind === 'ref1' ? 'medium' : 'high';
-  const isHeroic2x4 = req.kind === 'action' && req.archetype === 'heroic_128' && req.layout === '2x4';
-  const imageSize: '1K' | '2K' | '4K' = req.kind === 'ref1' ? '1K' : isHeroic2x4 ? '4K' : '2K';
+  const isHeroic4K = req.kind === 'action' && (
+    (req.archetype === 'heroic_128' && req.layout === '2x4')
+    || (req.archetype === 'heroic_256' && req.layout === '1x4')
+  );
+  const imageSize: '1K' | '2K' | '4K' = req.kind === 'ref1' ? '1K' : isHeroic4K ? '4K' : '2K';
   const args = [
     'gemini-api', 'image', shellQuote(cliPromptText),
     '-m', 'gemini-nano-banana-3',
@@ -351,12 +367,13 @@ function renderPromptBody(
     if (req.archetype === 'quad_pet_64' && layout !== '2x4') throw new Error(`layout ${layout} is unsupported for action prompt archetype quad_pet_64 (use 2x4)`);
     const actionId = req.actionId ?? 'attack_sword_1';
     const is2x4 = layout === '2x4';
+    const is1x2 = layout === '1x2';
     const isQuad = req.archetype === 'quad_pet_64';
     const actionLabel = req.actionLabel ?? actionId;
     title = `ref2 action — ${actionLabel} (${req.archetype}, ${layout})`;
-    const isHeroic2x4 = req.archetype === 'heroic_128' && is2x4;
+    const isHeroic4K = (req.archetype === 'heroic_128' && is2x4) || (req.archetype === 'heroic_256' && layout === '1x4');
     baseSettings = {
-      aspectRatio: is2x4 ? '4:3' : '16:9', resolution: isHeroic2x4 ? '4K' : '2K', references: ['ref1.png', `ref2_${actionId}_${req.archetype}_${layout}.png`],
+      aspectRatio: is2x4 || is1x2 ? '4:3' : '16:9', resolution: isHeroic4K ? '4K' : '2K', references: ['ref1.png', `ref2_${actionId}_${req.archetype}_${layout}.png`],
       output: `gen_ref2_${actionId}_${req.archetype}_${layout}.png`,
     };
     const back = req.backView
@@ -377,6 +394,20 @@ function renderPromptBody(
         `- Color guide in Image 2: Bright Silver (#e8e8ec) = quadruped body & head highlight; Deep Slate (#464e5c) = far-side legs and shadow; Mid Grey (#96969c) = torso midtone; 1px PURE BLACK outline. Follow the exact far/near leg swap across Top Row (F1-F4) and Bottom Row (F5-F8 opposite gait) pixel-for-pixel.`,
         `- Camera & Facing: ${direction}.`,
         `- NATURAL QUADRUPED MOTION: Keep identity, fur pattern, ears, snout, tail and body proportions 100% consistent across all 8 frames while letting ears, tail and body move naturally following Image 2's gait.`,
+        `- ${prop}`,
+        `- Face rule: ${back}`,
+      ].join('\n');
+    } else if (is1x2) {
+      prompt = [
+        `Dress ALL 2 greyscale fine-pixel mannequin poses in Image 2 (1 row x 2 columns) as the exact character from Image 1 performing "${actionLabel}", preserving EVERY pixel block position, limb angle, foot placement, and body silhouette from Image 2.`,
+        `STRICT 1x2 GRID & FINE-PIXEL STYLE LOCK:`,
+        `- Output a 4:3 horizontal 2-frame sprite strip (1 row x 2 columns) on a ${bgShort}.`,
+        `- Match Image 2's EXACT fine virtual pixel grid (${face.grid1x2?.[0] ?? face.grid1x4[0]}x${face.grid1x2?.[1] ?? face.grid1x4[1]} blocks: ${face.proportions}).`,
+        `  Each virtual pixel must be a crisp solid square block with a uniform 1px closed dark outline — ZERO sub-pixel blur, ZERO anti-aliasing, ${haloRule}, ZERO ground shadow, ZERO text, ZERO grid lines.`,
+        `- Keep both frames strictly inside their left/right horizontal slots with clean ${gapWord} gap between the two frames (no hair, cape, or limb touching the adjacent frame).`,
+        `- Limb color guide in Image 2: Bright Silver (#e8e8ec) = character's RIGHT arm/leg & torso (near); Deep Slate (#464e5c) = character's LEFT arm/leg (far); Mid Grey (#96969c) = head & waist; 1px dark outline. Follow the exact pose, limb angle, and stride of each frame pixel-for-pixel.`,
+        `- Camera & Facing: ${direction}.`,
+        `- NATURAL LIVING MOTION: Keep identity, hair volume, fine anime portrait details, palette and outfit 100% consistent across both frames while head, neck, shoulders and cloth hem move naturally following Image 2's posture.`,
         `- ${prop}`,
         `- Face rule: ${back}`,
       ].join('\n');

@@ -178,6 +178,7 @@ test('COZY_48_ISO8_PROFILE exposes the exact iso8 contract and is registered', (
     studio_64_iso8: 'studio_64',
     chibi_32_iso8: 'chibi_32',
     heroic_128_iso8: 'heroic_128',
+    heroic_256_iso8: 'heroic_256',
     quad_pet_64: 'quad_pet_64',
   });
 });

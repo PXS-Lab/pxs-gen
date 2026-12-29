@@ -6,6 +6,7 @@ import {
   buildRigPack,
   compileRigCharacter,
   getRigProfile,
+  maxPaletteColorsForProfile,
   PALETTE_PRESET_NAMES,
   parseRigPackSpecs,
   RIG_PROFILES,
@@ -93,6 +94,7 @@ function parseCompileConfig(value: unknown): RigCompileConfig {
       ) {
         throw new CliError('INPUT_INVALID', `rig compile config outfits[${i}].composition must be "complete" or "layered"`);
       }
+      const maxPaletteColors = maxPaletteColorsForProfile(config.profile);
       if (
         entry.paletteColors !== undefined
         && (
@@ -100,10 +102,10 @@ function parseCompileConfig(value: unknown): RigCompileConfig {
           || !Number.isFinite(entry.paletteColors)
           || !Number.isInteger(entry.paletteColors)
           || entry.paletteColors < 8
-          || entry.paletteColors > 24
+          || entry.paletteColors > maxPaletteColors
         )
       ) {
-        throw new CliError('INPUT_INVALID', `rig compile config outfits[${i}].paletteColors must be an integer between 8 and 24`);
+        throw new CliError('INPUT_INVALID', `rig compile config outfits[${i}].paletteColors must be an integer between 8 and ${maxPaletteColors}`);
       }
     }
   }

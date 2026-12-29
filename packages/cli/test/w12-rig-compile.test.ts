@@ -145,5 +145,18 @@ test('rig compile rejects invalid omitHairLayers, baseComposition, and socketRef
       assert.notEqual(res.status, 0, `${tc.name} should fail`);
       assert.match(res.stderr + res.stdout, tc.expected, `${tc.name} error message should mention field`);
     }
+
+    // heroic_256 accepts paletteColors up to 48 and rejects 49
+    const cfg49 = join(dir, 'heroic_256_49.json');
+    writeFileSync(cfg49, JSON.stringify({
+      id: 'bad_256',
+      profile: 'heroic_256',
+      actions: [],
+      outfits: [{ id: 'a', label: 'A', paletteColors: 49 }],
+      gear: [],
+    }));
+    const res49 = runCli(['rig', 'compile', '--config', cfg49, '--out', outPath]);
+    assert.notEqual(res49.status, 0);
+    assert.match(res49.stderr + res49.stdout, /between 8 and 48/);
   });
 });

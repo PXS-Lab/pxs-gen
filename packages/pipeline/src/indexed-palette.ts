@@ -50,7 +50,7 @@ export interface PartMaskPrior {
 }
 
 export interface QuantizeOptions {
-  /** Target palette size, clamped to [8, 24] (or unique opaque color count if smaller). */
+  /** Target palette size, clamped to [8, 48] (or unique opaque color count if smaller). */
   colors?: number;
   iterations?: number;
   sampleLimit?: number;
@@ -158,7 +158,7 @@ function partLayerAt(mask: PartMaskPrior, width: number, height: number, x: numb
 }
 
 /**
- * Optional 8-24 color indexed palette quantizer (deterministic k-means in RGB)
+ * Optional 8-48 color indexed palette quantizer (deterministic k-means in RGB)
  * mapping clusters to semantic groups hair/skin/outfit/accent/outline.
  */
 export function quantizeToIndexed(
@@ -169,7 +169,7 @@ export function quantizeToIndexed(
 ): IndexedImage {
   const total = width * height;
   const rawColors = options.colors !== undefined && Number.isFinite(options.colors) ? options.colors : 16;
-  const targetK = Math.max(8, Math.min(24, Math.round(rawColors)));
+  const targetK = Math.max(8, Math.min(48, Math.round(rawColors)));
   const iterations = Math.max(0, Math.min(12, options.iterations ?? 4));
   const sampleLimit = Math.max(256, options.sampleLimit ?? 24000);
   const opaque: number[] = [];
@@ -247,7 +247,7 @@ export function quantizeToIndexed(
     }
   }
 
-  // Guarantee the documented 8..24 indexed palette size even for low-color sprites.
+  // Guarantee the documented >=8 indexed palette size even for low-color sprites.
   while (centroids.length < 8) centroids.push(centroids[centroids.length - 1] ?? [0, 0, 0]);
   // Sort palette by luminance (dark -> light) for stable semantic ordering.
   centroids.sort((a, b) => luminance(a[0], a[1], a[2]) - luminance(b[0], b[1], b[2]));

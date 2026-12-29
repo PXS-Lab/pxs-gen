@@ -332,6 +332,8 @@ test('AC-1 ref --list-profiles lists exactly the shipped profiles without writin
       'chibi_32_iso8',
       'heroic_128',
       'heroic_128_iso8',
+      'heroic_256',
+      'heroic_256_iso8',
       'quad_pet_64',
     ],
     actions: {
@@ -344,6 +346,8 @@ test('AC-1 ref --list-profiles lists exactly the shipped profiles without writin
       chibi_32_iso8: [...SIMPLE_ACTION_IDS],
       heroic_128: [...SIMPLE_ACTION_IDS],
       heroic_128_iso8: [...SIMPLE_ACTION_IDS],
+      heroic_256: [...SIMPLE_ACTION_IDS],
+      heroic_256_iso8: [...SIMPLE_ACTION_IDS],
       quad_pet_64: [...SIMPLE_ACTION_IDS],
     },
     species: ['cat_chibi', 'dog_shiba', 'fox_spirit', 'teacup_piggy'],

@@ -101,16 +101,29 @@ function parseBackground(value: string | undefined): 'transparent' | 'magenta' {
   throw new CliError('INPUT_INVALID', `invalid background "${value}" (expected transparent or magenta)`);
 }
 
-function parseLayout(value: string | undefined): '1x4' | '2x4' | undefined {
+function parseLayout(value: string | undefined): '1x2' | '1x4' | '2x4' | undefined {
   if (value === undefined) return undefined;
-  if (value === '1x4' || value === '2x4') return value;
-  throw new CliError('INPUT_INVALID', `invalid layout "${value}" (expected 1x4 or 2x4)`);
+  if (value === '1x2' || value === '1x4' || value === '2x4') return value;
+  throw new CliError('INPUT_INVALID', `invalid layout "${value}" (expected 1x2, 1x4, or 2x4)`);
 }
 
-function validateProfileLayout(layout: '1x4' | '2x4' | undefined, profile: RigProfile): void {
+function validateProfileLayout(layout: '1x2' | '1x4' | '2x4' | undefined, profile: RigProfile): void {
   if (layout === undefined) return;
-  const isHeroic = profile.id === 'heroic_128' || profile.id === 'heroic_128_iso8';
-  if (!isHeroic && layout !== profile.virtualGrid.layout) {
+  const isHeroic128 = profile.id === 'heroic_128' || profile.id === 'heroic_128_iso8';
+  const isHeroic256 = profile.id === 'heroic_256' || profile.id === 'heroic_256_iso8';
+  if (isHeroic128) {
+    if (layout !== '1x4' && layout !== '2x4') {
+      throw new CliError('INPUT_INVALID', `layout ${layout} is unsupported for profile ${profile.id}; expected 1x4 or 2x4`);
+    }
+    return;
+  }
+  if (isHeroic256) {
+    if (layout !== '1x2' && layout !== '1x4') {
+      throw new CliError('INPUT_INVALID', `layout ${layout} is unsupported for profile ${profile.id}; expected 1x2 or 1x4`);
+    }
+    return;
+  }
+  if (layout !== profile.virtualGrid.layout) {
     throw new CliError('INPUT_INVALID', `layout ${layout} is unsupported for profile ${profile.id}; expected ${profile.virtualGrid.layout}`);
   }
 }

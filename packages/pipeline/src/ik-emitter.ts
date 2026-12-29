@@ -563,6 +563,9 @@ export function emitAction(options: EmitActionOptions): EmittedAction {
   if (profile.perspective.kind === 'quad_iso8') {
     throw new Error(`action emitter does not support quad_iso8 profile ${profile.id}`);
   }
+  if (vg.layout === '1x2') {
+    throw new Error(`action emitter does not support 1x2 layout for profile ${profile.id}`);
+  }
   const expectedFrames = vg.layout === '2x4' ? 8 : 4;
   if (action.frames.length !== expectedFrames) {
     throw new Error(`action emitter expects ${vg.layout} profile with ${expectedFrames} keyframes, got ${vg.layout} / ${action.frames.length}`);

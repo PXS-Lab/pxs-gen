@@ -41,6 +41,8 @@ const PROFILE_IDS = [
   'chibi_32_iso8',
   'heroic_128',
   'heroic_128_iso8',
+  'heroic_256',
+  'heroic_256_iso8',
   'quad_pet_64',
 ] as const;
 
@@ -51,6 +53,7 @@ const PRESET_IDS = [
 
 const SIMPLE_ACTIONS = ['idle', 'walk', 'run'] as const;
 const HEROIC_PROFILE: Readonly<Record<string, true>> = { heroic_128: true, heroic_128_iso8: true };
+const HEROIC_256_PROFILE_SET: Readonly<Record<string, true>> = { heroic_256: true, heroic_256_iso8: true };
 
 async function withTemp<T>(t: TestContext, prefix: string, fn: (root: string) => Promise<T>): Promise<T> {
   const root = await mkdtemp(join(tmpdir(), prefix));
@@ -103,7 +106,7 @@ function assertDualPrompts(prompts: BuiltPrompt[], kind: BuiltPrompt['kind'], ar
   assert.ok(prompts[1]!.prompt.includes('MODE B MANUAL DROP'), 'channel B prompt');
 }
 
-test('listRefProfiles exposes all 10 profiles, preset actions, and 4 quad species', () => {
+test('listRefProfiles exposes all 12 profiles, preset actions, and 4 quad species', () => {
   const catalog = listRefProfiles() as RefProfileCatalog;
   assert.deepEqual(catalog.profiles, [...PROFILE_IDS]);
   assert.deepEqual(Object.keys(RIG_PROFILES), [...PROFILE_IDS]);
@@ -162,7 +165,7 @@ test('side_chibi_64 ref action matches the emitAction contract for R and L', asy
   });
 });
 
-test('all 10 profiles synthesize idle/walk/run cards deterministically from bundled strips', async (t) => {
+test('all 12 profiles synthesize idle/walk/run cards deterministically from bundled strips', async (t) => {
   await withTemp(t, 'pxs-ref-all-profiles-', async (root) => {
     for (const profileId of PROFILE_IDS) {
       const profile = getRigProfile(profileId);
@@ -180,6 +183,21 @@ test('all 10 profiles synthesize idle/walk/run cards deterministically from bund
           const expected = emitAction({ action: SIDE_CHIBI_64_ACTION_PRESETS[actionId]!, profile });
           assert.deepEqual(await readFile(join(out, 'ref2.png')), Buffer.from(expected.card.png));
           assert.equal(prompts[0]!.settings.aspectRatio, '16:9');
+          continue;
+        }
+
+        if (HEROIC_256_PROFILE_SET[profileId]) {
+          assert.deepEqual(result.files, ['ref2_h0.png', 'ref2_h1.png', 'ref2_h2.png', 'ref2_h3.png', 'prompts.json']);
+          assert.deepEqual((await readdir(out)).sort(), ['prompts.json', 'ref2_h0.png', 'ref2_h1.png', 'ref2_h2.png', 'ref2_h3.png']);
+          const grid = FACE_BUDGET.heroic_256.grid1x2!;
+          const hashes = new Set<string>();
+          for (let i = 0; i < 4; i += 1) {
+            const bytes = await readFile(join(out, `ref2_h${i}.png`));
+            assert.deepEqual(pngDimensions(bytes), { width: grid[0] * 10, height: grid[1] * 10 });
+            hashes.add(sha256(bytes));
+          }
+          assert.ok(hashes.size >= 2, `${profileId}/${actionId} quad cards must reflect distinct frames`);
+          assert.equal(prompts[0]!.settings.aspectRatio, '4:3');
           continue;
         }
 
@@ -384,7 +402,7 @@ test('unknown profile, action, direction, and species are rejected with clear er
 
 test('bundled mannequins contain only native strips, NOTICE.txt, and no pre-rendered cards', async () => {
   const expectedStrips: string[] = ['NOTICE.txt'];
-  for (const archetype of ['chibi_32', 'cozy_48', 'studio_64', 'heroic_128']) {
+  for (const archetype of ['chibi_32', 'cozy_48', 'studio_64', 'heroic_128', 'heroic_256']) {
     for (const perspective of ['iso8', 'topdown4']) {
       for (const action of ['idle', 'walk', 'run']) expectedStrips.push(`${archetype}/${perspective}/${action}.png`);
     }
@@ -397,7 +415,7 @@ test('bundled mannequins contain only native strips, NOTICE.txt, and no pre-rend
   }
   const files = await listFilesRecursive(MANNEQUINS_DIR);
   assert.deepEqual(files, [...expectedStrips].sort());
-  assert.equal(files.filter((file) => file.endsWith('.png')).length, 43);
+  assert.equal(files.filter((file) => file.endsWith('.png')).length, 49);
   assert.ok(files.every((file) => !file.includes('/cards/') && !file.startsWith('actions/') && !file.endsWith('jump.png') && !file.endsWith('MANNEQUIN_CATALOG.json')));
 
   const notice = await readFile(join(MANNEQUINS_DIR, 'NOTICE.txt'), 'utf8');

@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import {
   ARCH_GRID,
+  ARCH_GRID_1X2,
   ARCH_GRID_2X4,
   SIDE_CHIBI_64_ACTION_PRESETS,
   buildRigPack,
@@ -535,7 +536,7 @@ test('parseRigPackSpecs and buildRigPack reject malformed specs, unknown actions
         'studio_64',
         resolvePath,
       ),
-      /dual-card action spec .* is only supported for heroic_128 and heroic_128_iso8/,
+      /dual-card action spec .* is only supported for heroic_128, heroic_128_iso8, heroic_256, and heroic_256_iso8/,
     );
     assert.throws(
       () => parseRigPackSpecs(['walk:R=side.png'], 'side_chibi_64', resolvePath),
@@ -632,5 +633,112 @@ test('buildRigPack compiles heroic_128 and heroic_128_iso8 single-card 2x4 sheet
         assert.equal(view.sockets.length, 8);
       }
     }
+  });
+});
+
+test('buildRigPack stitches heroic_256 quad-card 1x2 and dual-card 1x4 specs with 48-color outfit palettes', async () => {
+  const make1x2Card = (colors: readonly [RgbTuple, RgbTuple]): Buffer => {
+    const cfg = ARCH_GRID_1X2.heroic_256;
+    const scale = 2;
+    const width = cfg.grid[0] * scale;
+    const height = cfg.grid[1] * scale;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) rgba.set(MAGENTA, i * 4);
+    for (let f = 0; f < 2; f += 1) {
+      const cx = cfg.centers[f]!;
+      const bottom = cfg.base_y;
+      const top = bottom - 159;
+      for (let vy = top; vy <= bottom; vy += 1) {
+        for (let vx = cx - 24; vx <= cx + 24; vx += 1) {
+          const band = Math.min(3, Math.floor(((vy - top) / 160) * 4));
+          const c = colors[f]!;
+          const color: Rgba4 = [Math.min(255, c[0] + band * 12), Math.min(255, c[1] + band * 8), Math.min(255, c[2] + band * 6), 255];
+          for (let y = vy * scale; y < (vy + 1) * scale; y += 1) {
+            for (let x = vx * scale; x < (vx + 1) * scale; x += 1) rgba.set(color, (y * width + x) * 4);
+          }
+        }
+      }
+    }
+    return Buffer.from(encodePng(width, height, rgba));
+  };
+  const make1x4Card = (colors: readonly RgbTuple[]): Buffer => {
+    const cfg = ARCH_GRID.heroic_256;
+    const scale = 2;
+    const width = cfg.grid[0] * scale;
+    const height = cfg.grid[1] * scale;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) rgba.set(MAGENTA, i * 4);
+    for (let f = 0; f < 4; f += 1) {
+      const cx = cfg.centers[f]!;
+      const bottom = cfg.base_y;
+      const top = bottom - 159;
+      for (let vy = top; vy <= bottom; vy += 1) {
+        for (let vx = cx - 24; vx <= cx + 24; vx += 1) {
+          const c = colors[f]!;
+          for (let y = vy * scale; y < (vy + 1) * scale; y += 1) {
+            for (let x = vx * scale; x < (vx + 1) * scale; x += 1) rgba.set([c[0], c[1], c[2], 255], (y * width + x) * 4);
+          }
+        }
+      }
+    }
+    return Buffer.from(encodePng(width, height, rgba));
+  };
+
+  await withTemp('pxs-rig-pack-heroic-256-', async (root) => {
+    const palette8: RgbTuple[] = [
+      [20, 60, 180], [40, 160, 60], [180, 120, 30], [100, 70, 190],
+      [200, 170, 50], [40, 150, 180], [160, 60, 60], [70, 90, 110],
+    ];
+    for (let i = 0; i < 4; i += 1) {
+      await writeFile(join(root, `q${i}.png`), make1x2Card([palette8[i * 2]!, palette8[i * 2 + 1]!]));
+    }
+    await writeFile(join(root, 'd0.png'), make1x4Card(palette8.slice(0, 4)));
+    await writeFile(join(root, 'd1.png'), make1x4Card(palette8.slice(4, 8)));
+    const resolvePath = (path: string): string => join(root, path);
+
+    const qActions = parseRigPackSpecs(['S', 'E', 'N'].map((d) => `walk:${d}=q0.png,q1.png,q2.png,q3.png`), 'heroic_256', resolvePath);
+    const qOut = join(root, 'h256-quad.json');
+    const qRes = await buildRigPack({ id: 'h256_quad', profile: 'heroic_256', actions: qActions, outfitId: 'fine', outfitLabel: 'Fine', out: qOut });
+    assert.equal(qRes.summary.profile, 'heroic_256');
+    const qBundle = JSON.parse(await readFile(qOut, 'utf8')) as RigCharacterBundle;
+    assertRleLayers(qBundle);
+    const sView = qBundle.actions.walk!.directions!.S!;
+    assert.deepEqual([sView.strip.width, sView.strip.height], [256 * 8, 256]);
+    assert.ok(sView.outfits!.fine!.palette.length > 24, `expected >24 palette colors on heroic_256, got ${sView.outfits!.fine!.palette.length}`);
+    assert.ok(sView.outfits!.fine!.palette.length <= 48);
+
+    const dActions = parseRigPackSpecs(['S', 'SE', 'E', 'NE', 'N'].map((d) => `walk:${d}=d0.png,d1.png`), 'heroic_256_iso8', resolvePath);
+    const dOut = join(root, 'h256-iso8-dual.json');
+    const dRes = await buildRigPack({ id: 'h256_iso8_dual', profile: 'heroic_256_iso8', actions: dActions, out: dOut });
+    assert.equal(dRes.summary.profile, 'heroic_256_iso8');
+    const dBundle = JSON.parse(await readFile(dOut, 'utf8')) as RigCharacterBundle;
+    assert.deepEqual([dBundle.actions.walk!.directions!.SE!.strip.width, dBundle.actions.walk!.directions!.SE!.strip.height], [256 * 8, 256]);
+
+    assert.throws(() => parseRigPackSpecs(['walk:S=q0.png'], 'heroic_256', resolvePath), /single-card action spec .* unsupported/);
+    assert.throws(() => parseRigPackSpecs(['walk:S=q0.png,q1.png,q2.png'], 'heroic_256', resolvePath), /malformed action spec/);
+    assert.throws(() => parseRigPackSpecs(['walk:S=q0.png,q1.png', 'walk:E=q0.png,q1.png,q2.png,q3.png', 'walk:N=q0.png,q1.png'], 'heroic_256', resolvePath), /mixes 2-card and 4-card specs/);
+
+    // Shifting card 1 (frames 2-3) vertically by 3px must trigger floatingFootAlert at the card seam.
+    const cfg1x2 = ARCH_GRID_1X2.heroic_256;
+    const w = cfg1x2.grid[0] * 2;
+    const h = cfg1x2.grid[1] * 2;
+    const shiftedRgba = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i += 1) shiftedRgba.set(MAGENTA, i * 4);
+    for (let f = 0; f < 2; f += 1) {
+      const cx = cfg1x2.centers[f]!;
+      const bottom = cfg1x2.base_y - 3;
+      const top = bottom - 159;
+      for (let vy = top; vy <= bottom; vy += 1) {
+        for (let vx = cx - 24; vx <= cx + 24; vx += 1) {
+          for (let y = vy * 2; y < (vy + 1) * 2; y += 1) {
+            for (let x = vx * 2; x < (vx + 1) * 2; x += 1) shiftedRgba.set([40, 160, 60, 255], (y * w + x) * 4);
+          }
+        }
+      }
+    }
+    await writeFile(join(root, 'q1_shifted.png'), Buffer.from(encodePng(w, h, shiftedRgba)));
+    const seamActions = parseRigPackSpecs(['S', 'E', 'N'].map((d) => `walk:${d}=q0.png,q1_shifted.png,q2.png,q3.png`), 'heroic_256', resolvePath);
+    const seamRes = await buildRigPack({ id: 'h256_seam', profile: 'heroic_256', actions: seamActions, out: join(root, 'h256-seam.json') });
+    assert.ok(seamRes.summary.floatingFootAlerts > 0, 'vertically shifted card 1 must raise floatingFootAlerts across the 1x2 seam');
   });
 });

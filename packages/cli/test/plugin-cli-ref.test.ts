@@ -24,6 +24,8 @@ const PROFILE_IDS = [
   'chibi_32_iso8',
   'heroic_128',
   'heroic_128_iso8',
+  'heroic_256',
+  'heroic_256_iso8',
   'quad_pet_64',
 ] as const;
 const PRESET_IDS = [
@@ -81,6 +83,7 @@ function readJson<T>(path: string): T {
 function expectedFiles(profile: string): string[] {
   if (profile === 'side_chibi_64') return ['partIdMask.png', 'prompts.json', 'ref2.png', 'sockets.json'];
   if (profile === 'heroic_128' || profile === 'heroic_128_iso8') return ['prompts.json', 'ref2_h0.png', 'ref2_h1.png'];
+  if (profile === 'heroic_256' || profile === 'heroic_256_iso8') return ['prompts.json', 'ref2_h0.png', 'ref2_h1.png', 'ref2_h2.png', 'ref2_h3.png'];
   return ['prompts.json', 'ref2.png'];
 }
 
@@ -103,6 +106,8 @@ test('ref --list-profiles returns the frozen profile, action, and species schema
       chibi_32_iso8: [...SIMPLE_IDS],
       heroic_128: [...SIMPLE_IDS],
       heroic_128_iso8: [...SIMPLE_IDS],
+      heroic_256: [...SIMPLE_IDS],
+      heroic_256_iso8: [...SIMPLE_IDS],
       quad_pet_64: [...SIMPLE_IDS],
     },
     species: [...SPECIES],
@@ -145,7 +150,7 @@ test('ref --ref1 writes prompts and only emits ref1_pose.png where a pose templa
   assert.equal(existsSync(join(foxOut, 'ref1_pose.png')), true);
 });
 
-test('ref --id synthesizes idle cards for all 10 profiles with the frozen outputs', (t) => {
+test('ref --id synthesizes idle cards for all 12 profiles with the frozen outputs', (t) => {
   const root = makeTemp(t, 'pxs-cli-ref-id-all-');
   for (const profile of PROFILE_IDS) {
     const out = join(root, profile);
@@ -315,4 +320,48 @@ test('ref --id heroic_128 --layout 2x4 writes 3200x2400 single card with 4K tran
     assert.ok(!entry.settings.nb3.cliCommand.includes('--background transparent'));
     assert.ok(entry.prompt.includes('#FF00FF'));
   }
+});
+
+test('ref --id heroic_256 supports default 1x2 quad cards and --layout 1x4 dual 4K cards', (t) => {
+  const root = makeTemp(t, 'pxs-cli-ref-heroic-256-');
+  const qOut = join(root, 'quad');
+  const quad = assertSuccess<{ files: string[]; profile: string }>(
+    runCli(['ref', '--id', 'walk', '--profile', 'heroic_256', '--out', qOut]),
+  );
+  assert.equal(quad.profile, 'heroic_256');
+  assert.deepEqual(quad.files.slice().sort(), ['prompts.json', 'ref2_h0.png', 'ref2_h1.png', 'ref2_h2.png', 'ref2_h3.png']);
+  for (let i = 0; i < 4; i += 1) {
+    const b = readFileSync(join(qOut, `ref2_h${i}.png`));
+    assert.equal(b.readUInt32BE(16), 2880);
+    assert.equal(b.readUInt32BE(20), 2160);
+  }
+  const qPrompts = readJson<Array<{ settings: { aspectRatio: string; resolution: string; nb3: { imageSize: string } } }>>(join(qOut, 'prompts.json'));
+  for (const p of qPrompts) {
+    assert.equal(p.settings.aspectRatio, '4:3');
+    assert.equal(p.settings.resolution, '2K');
+    assert.equal(p.settings.nb3.imageSize, '2K');
+  }
+
+  const dOut = join(root, 'dual');
+  const dual = assertSuccess<{ files: string[]; profile: string }>(
+    runCli(['ref', '--id', 'walk', '--profile', 'heroic_256_iso8', '--dir', 'SE', '--layout', '1x4', '--out', dOut]),
+  );
+  assert.equal(dual.profile, 'heroic_256_iso8');
+  assert.deepEqual(dual.files.slice().sort(), ['prompts.json', 'ref2_h0.png', 'ref2_h1.png']);
+  for (let i = 0; i < 2; i += 1) {
+    const b = readFileSync(join(dOut, `ref2_h${i}.png`));
+    assert.equal(b.readUInt32BE(16), 4096);
+    assert.equal(b.readUInt32BE(20), 2304);
+  }
+  const dPrompts = readJson<Array<{ settings: { aspectRatio: string; resolution: string; nb3: { imageSize: string } } }>>(join(dOut, 'prompts.json'));
+  for (const p of dPrompts) {
+    assert.equal(p.settings.aspectRatio, '16:9');
+    assert.equal(p.settings.resolution, '4K');
+    assert.equal(p.settings.nb3.imageSize, '4K');
+  }
+
+  assertFailure(
+    runCli(['ref', '--id', 'walk', '--profile', 'heroic_256', '--layout', '2x4', '--out', join(root, 'bad')]),
+    { codes: ['INPUT_INVALID'], message: /layout 2x4 is unsupported for profile heroic_256/ },
+  );
 });
