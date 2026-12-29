@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.2.1] - 2026-12-29
+
+### Documentation
+
+- **skills:** Add Zero-AIGC action guide and align all four skills to v0.2 ([#143](https://github.com/PXS-Lab/pxs-gen/pull/143)) ([`2b75b87`](https://github.com/PXS-Lab/pxs-gen/commit/2b75b87d72be89e20e1bd965202e47543246a20c))
+
 ## [0.2.0] - 2026-12-28
 
 ### Features
