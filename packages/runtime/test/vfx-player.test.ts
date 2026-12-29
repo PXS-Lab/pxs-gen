@@ -157,11 +157,11 @@ test('resolveActiveVfx selects looping frames modulo frame count and clamps non-
   assert.deepEqual(resolveActiveVfx(once, 'attack', 0, 'R', refs), []);
 });
 
-test('resolveActiveVfx marks only L and W as mirrored', () => {
-  for (const direction of ['L', 'W']) {
+test('resolveActiveVfx marks L, W, SW, and NW as mirrored', () => {
+  for (const direction of ['L', 'W', 'SW', 'NW']) {
     assert.equal(resolveActiveVfx(makeBank(), 'attack', 1, direction, [makeRef()])[0]!.mirrored, true, direction);
   }
-  for (const direction of ['R', 'E', 'S', 'N']) {
+  for (const direction of ['R', 'E', 'SE', 'NE', 'S', 'N']) {
     assert.equal(resolveActiveVfx(makeBank(), 'attack', 1, direction, [makeRef()])[0]!.mirrored, false, direction);
   }
 });

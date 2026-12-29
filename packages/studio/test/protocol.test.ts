@@ -281,7 +281,22 @@ test('bundle has only node: builtin imports and mcp_config.json declares the stu
       studio: {
         command: 'node',
         args: ['${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs'],
+        env: {
+          PXS_PLUGIN_DATA: '${PLUGIN_DATA}',
+        },
       },
+    },
+  });
+
+  const hooksConfig: unknown = JSON.parse(readFileSync(join(REPO_ROOT, 'hooks.json'), 'utf8'));
+  assert.deepEqual(hooksConfig, {
+    'sync-workspace-roots': {
+      SessionStart: [
+        { type: 'command', command: 'node ./scripts/pxs-sync-workspaces.mjs', timeout: 5 },
+      ],
+      PreInvocation: [
+        { type: 'command', command: 'node ./scripts/pxs-sync-workspaces.mjs', timeout: 5 },
+      ],
     },
   });
 });
@@ -1351,6 +1366,136 @@ test('resolveModularAssetsRoot and loadBuiltinVfxBank enforce realpath containme
     if (!vfxRes.ok) assert.equal(vfxRes.code, 'SYMLINK_ESCAPE');
   } finally {
     rmSync(fakePlugin, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('pxs-sync-workspaces hook writes workspaces.json for MCP server fallback with debounce, symlink refusal, and root precedence', async () => {
+  const hookScript = join(REPO_ROOT, 'scripts', 'pxs-sync-workspaces.mjs');
+  const pluginDir = mkdtempSync(join(tmpdir(), 'pxs-hook-plugin-'));
+  const pluginData = mkdtempSync(join(tmpdir(), 'pxs-hook-data-'));
+  const workspace = mkdtempSync(join(tmpdir(), 'pxs-hook-ws-'));
+  const envOverrideWs = mkdtempSync(join(tmpdir(), 'pxs-hook-env-'));
+  const outside = mkdtempSync(join(tmpdir(), 'pxs-hook-outside-'));
+  const runHook = (payload: Record<string, unknown>, env: Record<string, string>) => spawnSync(
+    process.execPath,
+    [hookScript],
+    {
+      input: JSON.stringify(payload),
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+    },
+  );
+  try {
+    mkdirSync(join(workspace, '.pxs-gen', 'silver_idol'), { recursive: true });
+    copyFileSync(SAMPLE_RIG_PATH, join(workspace, '.pxs-gen', 'silver_idol', 'rig.json'));
+    mkdirSync(join(envOverrideWs, '.pxs-gen', 'env_rig'), { recursive: true });
+    copyFileSync(SAMPLE_RIG_PATH, join(envOverrideWs, '.pxs-gen', 'env_rig', 'rig.json'));
+    const outsideRig = join(outside, 'outside.json');
+    copyFileSync(SAMPLE_RIG_PATH, outsideRig);
+
+    const startRes = runHook(
+      { hookEventName: 'SessionStart', workspacePaths: [workspace, pluginDir] },
+      { PLUGIN_DATA: pluginData, PLUGIN_ROOT: pluginDir },
+    );
+    assert.equal(startRes.status, 0, startRes.stderr);
+    assert.equal(startRes.stdout.trim(), '{}');
+    const wsJsonPath = join(pluginData, 'workspaces.json');
+    const written = JSON.parse(readFileSync(wsJsonPath, 'utf8')) as { schemaVersion: string; roots: string[] };
+    assert.equal(written.schemaVersion, 'pxs-workspaces/1');
+    assert.deepEqual(written.roots, [realpathSync(workspace)]);
+
+    // PreInvocation with invocationNum > 0 debounces without overwriting existing workspaces.json.
+    const debounceRes = runHook(
+      { hookEventName: 'PreInvocation', invocationNum: 1, workspacePaths: [envOverrideWs] },
+      { PLUGIN_DATA: pluginData, PLUGIN_ROOT: pluginDir },
+    );
+    assert.equal(debounceRes.status, 0);
+    assert.equal(debounceRes.stdout.trim(), '{}');
+    const afterDebounce = JSON.parse(readFileSync(wsJsonPath, 'utf8')) as { roots: string[] };
+    assert.deepEqual(afterDebounce.roots, [realpathSync(workspace)]);
+
+    // MCP server picks up PXS_PLUGIN_DATA/workspaces.json when peer does not advertise roots.
+    const client = startServer(pluginDir, {
+      env: { PXS_PLUGIN_DATA: pluginData, PXS_WORKSPACE_ROOT: '', PXS_WORKSPACE_ROOTS: '' },
+    });
+    try {
+      await initializeClient(client, 'ui');
+      const studio = await callTool(client, 'pxs_open_studio', {});
+      assert.equal(studio.isError, undefined);
+      const studioPaths = (structuredOf(studio).workspaceRigs as Array<Record<string, unknown>>).map((r) => r.path);
+      assert.deepEqual(studioPaths, ['.pxs-gen/silver_idol/rig.json']);
+
+      const listed = await callTool(client, 'pxs_list_rigs', {});
+      assert.equal(listed.isError, undefined);
+      assert.deepEqual(
+        (structuredOf(listed).workspaceRigs as Array<Record<string, unknown>>).map((r) => r.path),
+        ['.pxs-gen/silver_idol/rig.json'],
+      );
+
+      const read = await callTool(client, 'pxs_read_rig', { path: '.pxs-gen/silver_idol/rig.json' });
+      assert.equal(read.isError, undefined);
+      assert.equal((structuredOf(read).source as Record<string, unknown>).path, '.pxs-gen/silver_idol/rig.json');
+
+      const denied = await callTool(client, 'pxs_read_rig', { path: outsideRig });
+      assert.equal(denied.isError, true);
+      assert.match(textOf(denied), /OUT_OF_BOUNDS/);
+    } finally {
+      await client.close();
+    }
+
+    // PXS_WORKSPACE_ROOT overrides PXS_PLUGIN_DATA/workspaces.json.
+    const envClient = startServer(pluginDir, {
+      env: { PXS_PLUGIN_DATA: pluginData, PXS_WORKSPACE_ROOT: envOverrideWs, PXS_WORKSPACE_ROOTS: '' },
+    });
+    try {
+      await initializeClient(envClient, 'cli');
+      const listed = await callTool(envClient, 'pxs_list_rigs', {});
+      assert.equal(listed.isError, undefined);
+      assert.deepEqual(
+        (structuredOf(listed).workspaceRigs as Array<Record<string, unknown>>).map((r) => r.path),
+        ['.pxs-gen/env_rig/rig.json'],
+      );
+    } finally {
+      await envClient.close();
+    }
+
+    // Symlink workspaces.json is refused safely by both hook and server.
+    const symlinkData = mkdtempSync(join(tmpdir(), 'pxs-hook-sym-'));
+    try {
+      const target = join(outside, 'fake-workspaces.json');
+      writeFileSync(target, JSON.stringify({ schemaVersion: 'pxs-workspaces/1', roots: [outside] }));
+      symlinkSync(target, join(symlinkData, 'workspaces.json'));
+      const symRes = runHook(
+        { hookEventName: 'SessionStart', workspacePaths: [workspace] },
+        { PLUGIN_DATA: symlinkData, PLUGIN_ROOT: pluginDir },
+      );
+      assert.equal(symRes.status, 0);
+      assert.equal(symRes.stdout.trim(), '{}');
+      assert.deepEqual(
+        (JSON.parse(readFileSync(target, 'utf8')) as { roots: string[] }).roots,
+        [outside],
+      );
+
+      const symClient = startServer(pluginDir, {
+        env: { PXS_PLUGIN_DATA: symlinkData, PXS_WORKSPACE_ROOT: '', PXS_WORKSPACE_ROOTS: '' },
+      });
+      try {
+        await initializeClient(symClient, 'cli');
+        const deniedSym = await callTool(symClient, 'pxs_read_rig', { path: outsideRig });
+        assert.equal(deniedSym.isError, true);
+        assert.match(textOf(deniedSym), /OUT_OF_BOUNDS/);
+      } finally {
+        await symClient.close();
+      }
+    } finally {
+      rmSync(symlinkData, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(pluginDir, { recursive: true, force: true });
+    rmSync(pluginData, { recursive: true, force: true });
+    rmSync(workspace, { recursive: true, force: true });
+    rmSync(envOverrideWs, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
   }
 });

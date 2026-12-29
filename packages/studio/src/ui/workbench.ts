@@ -17,6 +17,7 @@ import {
   computeInspectOverlayLayout,
   computeViewport,
   decodeVfxAsset,
+  directionMirrorSource,
   listHats,
   listWeapons,
   renderSpriteStripCanvas,
@@ -111,7 +112,7 @@ export interface WorkbenchController {
   closeDrawer(): void;
   closeExport(): void;
   closeActionMenu(): void;
-  handleKeydown(event: { key?: string; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; target?: unknown; preventDefault?: () => void }): boolean;
+  handleKeydown(event: { key?: string; code?: string; repeat?: boolean; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; target?: unknown; preventDefault?: () => void }): boolean;
   applyScale(scale: number): void;
   computeFitScale(rig?: RigBundle | null): number;
   applyStageMaterial(): void;
@@ -259,7 +260,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     const layout = computeInspectOverlayLayout(player.getInspectPoints(), {
       viewportW: player.viewportW, viewportH: player.viewportH, offsetY: player.offsetY, scale: player.scale,
       canvasW: width, canvasH: height, frameW: player.frameW, frameH: player.frameH,
-      footPixelY: base && base.maxPixelY >= 0 ? base.maxPixelY + 1 : player.frameH, flipped: player.flipped, minTop: 48, maxBottom: Math.max(88, height - 108),
+      footPixelY: base && base.maxPixelY >= 0 ? base.maxPixelY + 1 : player.frameH, flipped: player.effectiveFlipped, minTop: 48, maxBottom: Math.max(88, height - 108),
     });
     lastLayout = layout;
     attr(inspectCanvas, 'data-label-count', layout.labels.length);
@@ -386,12 +387,21 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     const model = buildCompassModel(player ? player.directions() : [], player ? player.directionKey : null);
     dirGrp.hidden = model.hidden; attr(compass, 'aria-label', t('direction')); clr(compass);
     if (model.hidden) return;
+    const curAction = rig && rig.actions && player && player.actionName ? rig.actions[player.actionName] : undefined;
     for (const cell of model.cells) {
       if (cell.center || !cell.key) { const d = mk('span', 'pxs-compass-center'); attr(d, 'aria-hidden', true); compass.appendChild(d); continue; }
       const b = mk('button', 'pxs-compass-cell', cell.key) as HTMLButtonElement; b.type = 'button'; markUntranslated(b);
       attr(b, 'data-dir', cell.key); b.disabled = cell.disabled;
       attr(b, 'aria-pressed', Boolean(cell.available && player && cell.key === player.directionKey));
-      attr(b, 'aria-label', cell.available ? `${t('direction')} ${cell.key}` : cell.key);
+      const mirrorSrc = cell.available ? directionMirrorSource(curAction, cell.key) : null;
+      if (mirrorSrc) {
+        const hint = t('dirMirroredFrom', { dir: mirrorSrc });
+        b.title = `${cell.key} · ${hint}`;
+        attr(b, 'aria-label', `${t('direction')} ${cell.key} (${hint})`);
+        attr(b, 'data-mirrored-from', mirrorSrc);
+      } else {
+        attr(b, 'aria-label', cell.available ? `${t('direction')} ${cell.key}` : cell.key);
+      }
       const dk = cell.key;
       on(b, 'click', () => { if (!b.disabled && player) applyChange(() => player!.selectDirection(dk)); });
       compass.appendChild(b);
@@ -663,7 +673,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
         const outlineHex = expOutlineHex();
         const frames = outlineHex ? player.frames.map((f) => applyUnifiedOutline(f, outlineHex, offscreen)) : player.frames;
         const fw = Math.max(...frames.map((f) => f.width)), fh = Math.max(...frames.map((f) => f.height));
-        const cw = fw * exportScale, ch = fh * exportScale, delayMs = expDelayMs(), flipped = player.flipped;
+        const cw = fw * exportScale, ch = fh * exportScale, delayMs = expDelayMs(), flipped = player.effectiveFlipped;
         expCanvas.width = cw; expCanvas.height = ch;
         const draw = (idx: number) => {
           const f = frames[idx]; if (!f) return;
@@ -689,7 +699,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
       } else {
         expDl.textContent = t('exportDownload');
         attr(expStage, 'data-backdrop', stageModel.material);
-        const strip = renderSpriteStripCanvas(player.frames, { scale: exportScale, outlineHex: expOutlineHex(), flipped: player.flipped, createCanvas: offscreen as unknown as (w: number, h: number) => CanvasLike });
+        const strip = renderSpriteStripCanvas(player.frames, { scale: exportScale, outlineHex: expOutlineHex(), flipped: player.effectiveFlipped, createCanvas: offscreen as unknown as (w: number, h: number) => CanvasLike });
         expCanvas.width = strip.width; expCanvas.height = strip.height;
         const ctx = expCanvas.getContext('2d');
         if (ctx) { ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, strip.width, strip.height); ctx.drawImage(strip as unknown as CanvasImageSource, 0, 0, strip.width, strip.height); }
@@ -789,6 +799,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     if (!tweakId || !gList.some((x) => x.id === tweakId)) tweakId = gList.length ? gList[0]!.id : '';
     applyScale(keepScale ? player.scale : computeFitScale(nextRig));
     renderAll(); player.play(); updatePlay();
+    playCtrl.onRigChanged(nextRig);
   }
 
   async function sendChatAction(msg: string): Promise<void> {
@@ -813,7 +824,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     getRig: () => rig,
     isChinese: zh,
     isBlocked: () => drawer !== 'none' || exportOpen || actionMenuOpen,
-    onSyncActionUi: () => { renderAction(); updatePlay(); drawInspect(); },
+    onSyncActionUi: () => { renderAction(); renderCompass(); updatePlay(); drawInspect(); },
     onToast: toast,
   });
 
@@ -872,7 +883,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     on(window, 'pointermove', (e) => {
       const p = e as PointerEvent;
       if (scrubbing) scrubAt(p.clientX);
-      if (dragging && player && tweakId) setTw({ dx: Math.max(-32, Math.min(32, dStartDx + Math.round(((p.clientX - dStartX) / Math.max(1, player.scale)) * (player.flipped ? -1 : 1)))), dy: Math.max(-32, Math.min(32, dStartDy + Math.round((p.clientY - dStartY) / Math.max(1, player.scale)))) });
+      if (dragging && player && tweakId) setTw({ dx: Math.max(-32, Math.min(32, dStartDx + Math.round(((p.clientX - dStartX) / Math.max(1, player.scale)) * (player.effectiveFlipped ? -1 : 1)))), dy: Math.max(-32, Math.min(32, dStartDy + Math.round((p.clientY - dStartY) / Math.max(1, player.scale)))) });
     });
     on(window, 'pointerup', endPointer);
     on(window, 'pointercancel', endPointer);
@@ -922,11 +933,11 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     if (!player || !rig) return;
     try {
       if (exportFormat === 'gif') {
-        const res = renderAnimatedGifBytes(player.frames, { scale: exportScale, frameDurationMs: expDelayMs(), loop: player.effectiveLoop() ? 'infinite' : 'once', outlineHex: expOutlineHex(), flipped: player.flipped, createCanvas: offscreen as unknown as (w: number, h: number) => CanvasLike });
+        const res = renderAnimatedGifBytes(player.frames, { scale: exportScale, frameDurationMs: expDelayMs(), loop: player.effectiveLoop() ? 'infinite' : 'once', outlineHex: expOutlineHex(), flipped: player.effectiveFlipped, createCanvas: offscreen as unknown as (w: number, h: number) => CanvasLike });
         const name = `${rig.id || 'rig'}-${player.actionName || 'idle'}${player.directionKey ? '-' + player.directionKey : ''}-${exportScale}x.gif`;
         toast(triggerGifDownload(res.bytes, name) ? name : t('copied'));
       } else {
-        const strip = renderSpriteStripCanvas(player.frames, { scale: exportScale, outlineHex: expOutlineHex(), flipped: player.flipped, createCanvas: offscreen as unknown as (w: number, h: number) => CanvasLike });
+        const strip = renderSpriteStripCanvas(player.frames, { scale: exportScale, outlineHex: expOutlineHex(), flipped: player.effectiveFlipped, createCanvas: offscreen as unknown as (w: number, h: number) => CanvasLike });
         const name = `${rig.id || 'rig'}-${player.actionName || 'idle'}-${exportScale}x.png`;
         toast(triggerCanvasPngDownload(strip, name) ? name : t('copied'));
       }

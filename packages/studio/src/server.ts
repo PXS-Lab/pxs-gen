@@ -1,4 +1,4 @@
-import { statSync, realpathSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync, statSync, realpathSync } from 'node:fs';
 import { delimiter, dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,9 @@ const LATEST_PROTOCOL_VERSION = '2025-11-25';
 const SUPPORTED_PROTOCOL_VERSIONS = [LATEST_PROTOCOL_VERSION, '2025-06-18', '2025-03-26', '2024-11-05', '2024-10-07'];
 const UI_EXTENSION = 'io.modelcontextprotocol/ui';
 const ROOTS_REQUEST_TIMEOUT_MS = 1500;
+const WORKSPACES_SCHEMA = 'pxs-workspaces/1';
+const MAX_WORKSPACES_JSON_BYTES = 65536;
+let pluginDataRootsCache: { key: string; roots: string[] } | null = null;
 
 let peerUiCapable = false;
 let peerSupportsRoots = false;
@@ -173,10 +176,68 @@ function resolveEnvWorkspaceRoots(env: NodeJS.ProcessEnv = process.env): string[
   return [];
 }
 
+function pickPluginDataDir(env: NodeJS.ProcessEnv): string | null {
+  for (const raw of [env.PXS_PLUGIN_DATA, env.PLUGIN_DATA]) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.includes('${') || /[\u0000-\u001f\u007f]/.test(trimmed)) continue;
+    return resolve(trimmed);
+  }
+  return null;
+}
+
+function resolvePluginDataWorkspaceRoots(env: NodeJS.ProcessEnv = process.env): string[] {
+  const dir = pickPluginDataDir(env);
+  if (!dir) return [];
+  const file = resolve(dir, 'workspaces.json');
+  let fd = -1;
+  let stat;
+  let rawEntries: string[];
+  try {
+    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+    fd = openSync(file, flags);
+    stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_WORKSPACES_JSON_BYTES) {
+      pluginDataRootsCache = null;
+      return [];
+    }
+    const cacheKey = `${file}:${stat.ino}:${stat.mtimeMs}:${stat.size}`;
+    if (pluginDataRootsCache && pluginDataRootsCache.key === cacheKey) {
+      rawEntries = pluginDataRootsCache.roots;
+    } else {
+      const parsed: unknown = JSON.parse(readFileSync(fd, 'utf8'));
+      if (!isObjectRecord(parsed) || parsed.schemaVersion !== WORKSPACES_SCHEMA || !Array.isArray(parsed.roots)) {
+        pluginDataRootsCache = null;
+        return [];
+      }
+      rawEntries = parsed.roots.filter((entry): entry is string => typeof entry === 'string');
+      pluginDataRootsCache = { key: cacheKey, roots: rawEntries };
+    }
+  } catch {
+    pluginDataRootsCache = null;
+    return [];
+  } finally {
+    if (fd !== -1) {
+      try { closeSync(fd); } catch {}
+    }
+  }
+  const out: string[] = [];
+  const seenReal = new Set<string>();
+  for (const entry of rawEntries) {
+    const existing = normalizeExistingDirectory(entry.trim());
+    if (!existing || seenReal.has(existing.real)) continue;
+    seenReal.add(existing.real);
+    out.push(existing.logical);
+  }
+  return out;
+}
+
 function resolveActiveWorkspaceRoots(): string[] {
   if (mcpWorkspaceRoots.length > 0) return [...mcpWorkspaceRoots];
   const envRoots = resolveEnvWorkspaceRoots();
   if (envRoots.length > 0) return envRoots;
+  const pluginDataRoots = resolvePluginDataWorkspaceRoots();
+  if (pluginDataRoots.length > 0) return pluginDataRoots;
   return [process.cwd()];
 }
 
