@@ -6571,7 +6571,7 @@ test('Play Mode supports 4-dir topdown4, 8-dir iso8 with diagonal grace, walk-on
   }
 });
 
-test('Global Hub shows workspace project rigs from tool-result, filters builtin duplicates, and launches Workbench with Play Mode', async () => {
+test('Global Hub defaults to Global tab, keeps workspace rigs in second tab from tool-result, filters builtin duplicates, and launches Workbench with Play Mode', async () => {
   const pilotRig = loadRig(STUDIO_PILOT_RIG_PATH);
   const harness = await runStudio({
     rig: pilotRig,
@@ -6583,7 +6583,12 @@ test('Global Hub shows workspace project rigs from tool-result, filters builtin 
   });
   await harness.flush();
   const { elements } = harness;
-  assert.equal(elements.get('hub-workspace-section')!.hidden, true, 'workspace section hidden when empty');
+  assert.equal(elements.get('hub-tabbar')!.hidden, false, 'tab bar visible in global mode');
+  assert.equal(elements.get('hub-tab-global')!.getAttribute('aria-selected'), 'true', 'Global tab selected by default');
+  assert.equal(elements.get('hub-tab-workspace')!.getAttribute('aria-selected'), 'false', 'Your Project tab inactive by default');
+  assert.equal(elements.get('hub-panel-global')!.hidden, false, 'Global panel visible by default');
+  assert.equal(elements.get('hub-panel-workspace')!.hidden, true, 'Workspace panel hidden by default');
+  assert.equal(elements.get('hub-tab-workspace-count')!.hidden, true, 'count badge hidden when zero project rigs');
   assert.equal(requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_list_rigs').length, 0, 'global startup never calls pxs_list_rigs');
 
   harness.deliver({
@@ -6600,21 +6605,126 @@ test('Global Hub shows workspace project rigs from tool-result, filters builtin 
     },
   });
   await harness.flush();
-  assert.equal(elements.get('hub-workspace-section')!.hidden, false, 'workspace section visible when project rigs exist');
+  assert.equal(elements.get('hub-tab-global')!.getAttribute('aria-selected'), 'true', 'tool-result does not hijack away from Global tab');
+  assert.equal(elements.get('hub-panel-global')!.hidden, false, 'Global panel remains visible after tool-result');
+  assert.equal(elements.get('hub-panel-workspace')!.hidden, true, 'Workspace panel stays hidden until user clicks tab');
+  assert.equal(elements.get('hub-tab-workspace-count')!.hidden, false, 'count badge shown when project rigs exist');
+  assert.equal(elements.get('hub-tab-workspace-count')!.textContent, '1', 'count excludes packages/pipeline/rigs/* builtin duplicate');
+  assert.equal(
+    requestParams(harness, 'tools/call').some((p) => p.name === 'pxs_read_rig' && asRecord(p.arguments).path === '.pxs-gen/silver_idol/rig.json'),
+    false,
+    'workspace rig preview does not eagerly load while on Global tab',
+  );
+
+  // Switch to Your Project tab (Tab 2)
+  elements.get('hub-tab-workspace')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('hub-tab-global')!.getAttribute('aria-selected'), 'false');
+  assert.equal(elements.get('hub-tab-workspace')!.getAttribute('aria-selected'), 'true');
+  assert.equal(elements.get('hub-panel-global')!.hidden, true);
+  assert.equal(elements.get('hub-panel-workspace')!.hidden, false);
+  assert.equal(elements.get('hub-workspace-empty')!.hidden, true);
+  assert.equal(elements.get('hub-workspace-grid')!.hidden, false);
   const cards = elements.get('hub-workspace-grid')!.children;
   assert.equal(cards.length, 1, 'filters out packages/pipeline/rigs/* builtin duplicate');
   assert.equal(cards[0]!.getAttribute('data-workspace-path'), '.pxs-gen/silver_idol/rig.json');
+  assert.ok(
+    requestParams(harness, 'tools/call').some((p) => p.name === 'pxs_read_rig' && asRecord(p.arguments).path === '.pxs-gen/silver_idol/rig.json'),
+    'switching to Your Project tab lazily loads workspace rig preview',
+  );
 
+  // Launch workspace rig in Workbench and return via back-to-hub preserving Tab 2
   cards[0]!.dispatch('click');
   await harness.flush();
   assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane');
+  assert.equal(elements.get('hub-tabbar')!.hidden, true, 'tab bar hidden in aux_pane');
   assert.equal(elements.get('back-to-hub')!.hidden, false);
   assert.equal(elements.get('stage')!.getAttribute('data-play'), 'true');
   assert.equal(elements.get('stage')!.getAttribute('data-play-2d'), 'true');
-  assert.ok(
-    requestParams(harness, 'tools/call').some((p) => p.name === 'pxs_read_rig' && asRecord(p.arguments).path === '.pxs-gen/silver_idol/rig.json'),
-    'opening workspace card loads fresh rig bundle by workspace path',
-  );
+
+  elements.get('back-to-hub')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'global');
+  assert.equal(elements.get('hub-tabbar')!.hidden, false);
+  assert.equal(elements.get('hub-tab-workspace')!.getAttribute('aria-selected'), 'true', 'back-to-hub preserves active workspace tab');
+  assert.equal(elements.get('hub-panel-workspace')!.hidden, false);
+
+  // Keyboard toggle + bilingual zh-CN labels + fresh displayMode global reset
+  elements.get('hub-tab-workspace')!.dispatch('keydown', { key: 'ArrowLeft' });
+  await harness.flush();
+  assert.equal(elements.get('hub-tab-global')!.getAttribute('aria-selected'), 'true', 'ArrowLeft switches back to Global tab');
+  elements.get('hub-tab-global')!.dispatch('keydown', { key: 'ArrowRight' });
+  await harness.flush();
+  assert.equal(elements.get('hub-tab-workspace')!.getAttribute('aria-selected'), 'true', 'ArrowRight switches to Your Project tab');
+
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'zh-CN' } });
+  await harness.flush();
+  assert.equal(elements.get('hub-tab-global-label')!.textContent, '全局资产');
+  assert.equal(elements.get('hub-tab-workspace-label')!.textContent, '当前项目');
+  assert.equal(elements.get('hub-tab-workspace')!.getAttribute('aria-selected'), 'true', 'locale change keeps active tab');
+
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'aux_pane' } });
+  await harness.flush();
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'global' } });
+  await harness.flush();
+  assert.equal(elements.get('hub-tab-global')!.getAttribute('aria-selected'), 'true', 'entering global displayMode resets to Global tab');
+  assert.equal(elements.get('hub-panel-global')!.hidden, false);
+  assert.equal(elements.get('hub-panel-workspace')!.hidden, true);
+});
+
+test('Global Hub workspace tab lazily scans on first open, shows empty state, and supports manual refresh', async () => {
+  let dynamicWorkspaceRigs: { id: string; path: string; schemaVersion: string; bytes: number }[] = [];
+  const harness = await runStudio({
+    innerWidth: 1200,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'global', theme: 'dark', locale: 'en-US' },
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_list_rigs') {
+        return {
+          result: {
+            content: [{ type: 'text', text: 'ok' }],
+            structuredContent: {
+              builtinRigs: [{ id: 'studio_64_pilot', label: 'Studio 64 Pilot', default: true }],
+              workspaceRigs: dynamicWorkspaceRigs,
+              modularRigs: [],
+            },
+          },
+        };
+      }
+      return undefined;
+    },
+  });
+  await harness.flush();
+  const { elements } = harness;
+  const listCalls = () => requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_list_rigs').length;
+  assert.equal(listCalls(), 0, 'Global startup never calls pxs_list_rigs');
+
+  // An unrelated tool-input notification must not prematurely mark workspaceRigs as listed.
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-input',
+    params: { arguments: { dir: '.' } },
+  });
+  await harness.flush();
+
+  elements.get('hub-tab-workspace')!.dispatch('click');
+  await harness.flush();
+  assert.equal(listCalls(), 1, 'opening Your Project tab lazily triggers pxs_list_rigs once even after tool-input');
+  assert.equal(elements.get('hub-workspace-grid')!.hidden, true);
+  assert.equal(elements.get('hub-workspace-empty')!.hidden, false, 'empty state shown when no project rigs exist');
+  assert.equal(elements.get('hub-tab-workspace-count')!.hidden, true);
+
+  dynamicWorkspaceRigs = [
+    { id: 'hero_local', path: '.pxs-gen/hero_local/rig.json', schemaVersion: 'pxs-rig-character/1', bytes: 2048 },
+  ];
+  elements.get('hub-workspace-refresh')!.dispatch('click');
+  await harness.flush();
+  assert.equal(listCalls(), 2, 'manual refresh invokes pxs_list_rigs again');
+  assert.equal(elements.get('hub-workspace-empty')!.hidden, true);
+  assert.equal(elements.get('hub-workspace-grid')!.hidden, false);
+  assert.equal(elements.get('hub-workspace-grid')!.children.length, 1);
+  assert.equal(elements.get('hub-tab-workspace-count')!.hidden, false);
+  assert.equal(elements.get('hub-tab-workspace-count')!.textContent, '1');
 });
 
 test('preview-card waits for async tool-input/tool-result after ui/initialize and loads workspace rig once', async () => {
