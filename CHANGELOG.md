@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.2.3] - 2026-12-29
+
+### Bug Fixes
+
+- **studio:** Wait for host tool notifications before loading preview-card rig ([#147](https://github.com/PXS-Lab/pxs-gen/pull/147)) ([`e27026d`](https://github.com/PXS-Lab/pxs-gen/commit/e27026de0e7301c8cb8d3c037e8baea9774ec5a2))
+
 ## [0.2.2] - 2026-12-29
 
 ### Bug Fixes
