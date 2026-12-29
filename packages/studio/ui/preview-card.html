@@ -445,9 +445,19 @@
     handshakeDone: false,
     pendingArgs: null,
     pendingResult: null,
-    loadStarted: false,
+    loading: false,
     loaded: false,
+    loadToken: 0,
+    activeRequestKey: '',
+    toolError: false,
   };
+  let fallbackTimer = 0;
+  function clearFallbackTimer() {
+    if (fallbackTimer) {
+      clearTimeout(fallbackTimer);
+      fallbackTimer = 0;
+    }
+  }
 
   function sendSizeChanged() {
     const rect = els.card && typeof els.card.getBoundingClientRect === 'function'
@@ -529,11 +539,11 @@
 
   function updateChatAvailability() {
     state.canMessage = UI.canSendChatMessage(state.hostCapabilities, state.displayMode);
-    const blocked = !state.canMessage || state.sending;
+    const blocked = !state.canMessage || state.sending || state.toolError;
     els.useInProject.disabled = blocked;
     els.refineToggle.disabled = blocked;
     els.refineSend.disabled = blocked;
-    els.refineInput.disabled = !state.canMessage;
+    els.refineInput.disabled = !state.canMessage || state.toolError;
   }
 
   function sendUiMessage(text) {
@@ -603,7 +613,13 @@
   }
 
   function updateTransportLabels() {
-    if (!player) return;
+    if (!player) {
+      els.play.textContent = t('play');
+      els.play.setAttribute('aria-label', t('play'));
+      els.flip.setAttribute('aria-pressed', 'false');
+      els.dirCycle.hidden = true;
+      return;
+    }
     const playText = player.playing ? t('pause') : t('play');
     els.play.textContent = playText;
     els.play.setAttribute('aria-label', playText);
@@ -767,6 +783,12 @@
     els.frameLabel.textContent = t('frameOf', { i: lastFrame.index + 1, n: lastFrame.count });
     applyStageMaterial();
     if (state.rig) renderActionControl();
+    else {
+      state.actionMenuOpen = false;
+      els.motionGroup.hidden = true;
+      els.actionMenu.hidden = true;
+      els.actionToggle.setAttribute('aria-expanded', 'false');
+    }
     updateTransportLabels();
     renderRefine();
     renderCode();
@@ -813,7 +835,8 @@
       ? source.fileName
       : (typeof suppliedFileName === 'string' && suppliedFileName ? suppliedFileName : null);
     state.loaded = true;
-    state.loadStarted = true;
+    state.loading = false;
+    state.toolError = false;
     const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
     if (actions.length === 0) {
       setStatus('Error: rig has no actions', true);
@@ -877,46 +900,137 @@
     renderText();
   }
 
+  function normalizeRigArgs(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const hasPath = typeof raw.path === 'string' && raw.path.trim().length > 0;
+    const hasRigId = typeof raw.rigId === 'string' && raw.rigId.trim().length > 0;
+    if (hasPath && hasRigId) return { path: raw.path, rigId: raw.rigId };
+    if (hasPath) return { path: raw.path };
+    if (hasRigId) return { rigId: raw.rigId };
+    return { rigId: DEFAULT_RIG_ID };
+  }
+
+  function argsFromSource(source) {
+    if (!source || typeof source !== 'object') return null;
+    if (source.kind === 'path' && typeof source.path === 'string' && source.path.trim().length > 0) {
+      return { path: source.path };
+    }
+    if (typeof source.id === 'string' && source.id.trim().length > 0) {
+      return { rigId: source.id };
+    }
+    return null;
+  }
+
+  function rigArgsKey(args) {
+    if (!args || typeof args !== 'object') return '';
+    const normPath = String(args.path || '').replace(/\\/g, '/').replace(/^\.\/+/, '');
+    return 'p:' + normPath + '|r:' + (typeof args.rigId === 'string' ? args.rigId : '');
+  }
+
+  function sourceMatchesArgs(source, args) {
+    if (!source || !args) return false;
+    const srcArgs = argsFromSource(source);
+    return Boolean(srcArgs && rigArgsKey(srcArgs) === rigArgsKey(args));
+  }
+
+  function formatErrorText(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return 'Error: failed to load rig';
+    return /^error\b/i.test(text) ? text : 'Error: ' + text;
+  }
+
   function onToolInput(params) {
-    const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+    clearFallbackTimer();
+    const args = normalizeRigArgs(params && params.arguments && typeof params.arguments === 'object' ? params.arguments : {});
+    state.toolError = false;
     state.pendingArgs = args;
     maybeLoad();
   }
 
   function onToolResult(params) {
+    clearFallbackTimer();
     state.pendingResult = params;
-    const sc = params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : null;
+    if (params && params.isError) {
+      state.loadToken += 1;
+      state.loading = false;
+      state.loaded = false;
+      state.activeRequestKey = '';
+      state.toolError = true;
+      state.rig = null;
+      state.source = null;
+      state.fileName = null;
+      state.actionName = null;
+      state.directionKey = null;
+      state.actionMenuOpen = false;
+      lastFrame = { index: 0, count: 1 };
+      if (player) {
+        player.stop();
+        player = null;
+      }
+      if (els.canvas && els.canvas.getContext) {
+        const ctx = els.canvas.getContext('2d');
+        if (ctx && typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, els.canvas.width, els.canvas.height);
+      }
+      els.title.textContent = 'PXS Rig';
+      els.title.setAttribute('title', 'PXS Rig');
+      els.codePath.textContent = '';
+      els.codeSnippet.textContent = '';
+      els.motionGroup.hidden = true;
+      els.dirCycle.hidden = true;
+      codeDrawer.close();
+      composer.close();
+      const errText = (params.content && params.content[0] && typeof params.content[0].text === 'string' && params.content[0].text)
+        || (params.structuredContent && params.structuredContent.error && typeof params.structuredContent.error.message === 'string' && params.structuredContent.error.message)
+        || 'pxs_preview_rig failed';
+      updateChatAvailability();
+      renderText();
+      setStatus(formatErrorText(errText), true);
+      sendSizeChanged();
+      return;
+    }
+    const sc = params && params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : null;
     if (sc) {
       const fileName = sc.file && typeof sc.file === 'object' && typeof sc.file.name === 'string' ? sc.file.name : null;
       if (sc.rig && typeof sc.rig === 'object') {
+        state.loadToken += 1;
+        state.loading = false;
+        state.toolError = false;
+        const srcArgs = argsFromSource(sc.source);
+        if (srcArgs) {
+          state.pendingArgs = srcArgs;
+          state.activeRequestKey = rigArgsKey(srcArgs);
+        }
         renderRig(sc.rig, sc.source || state.source || null, fileName);
         return;
       }
-      if (sc.source && typeof sc.source === 'object') {
-        state.pendingArgs = sc.source.kind === 'path' && typeof sc.source.path === 'string'
-          ? { path: sc.source.path }
-          : { rigId: typeof sc.source.id === 'string' ? sc.source.id : DEFAULT_RIG_ID };
+      const srcArgs = argsFromSource(sc.source);
+      if (srcArgs) {
+        state.toolError = false;
+        if (state.loaded && sourceMatchesArgs(state.source, srcArgs)) return;
+        state.pendingArgs = srcArgs;
       }
     }
     maybeLoad();
   }
 
   async function maybeLoad() {
-    if (state.loaded || state.loadStarted || !state.handshakeDone) return;
-    state.loadStarted = true;
+    if (!state.handshakeDone || state.toolError) return;
     let args = state.pendingArgs;
     if (!args) {
       const sc = state.pendingResult && state.pendingResult.structuredContent ? state.pendingResult.structuredContent : null;
-      if (sc && sc.source && typeof sc.source === 'object') {
-        args = sc.source.kind === 'path' && typeof sc.source.path === 'string'
-          ? { path: sc.source.path }
-          : { rigId: typeof sc.source.id === 'string' ? sc.source.id : DEFAULT_RIG_ID };
-      }
+      args = sc ? argsFromSource(sc.source) : null;
     }
-    if (!args) args = { rigId: DEFAULT_RIG_ID };
+    if (!args) return;
+    const key = rigArgsKey(args);
+    if (key === state.activeRequestKey && (state.loading || state.loaded)) return;
+    const token = ++state.loadToken;
+    state.activeRequestKey = key;
+    state.loading = true;
+    state.loaded = false;
     setStatus(i18n.locale === 'zh-CN' ? '载入中…' : 'Loading…', false);
     try {
       const result = await bridge.request('tools/call', { name: 'pxs_read_rig', arguments: args });
+      if (token !== state.loadToken) return;
       if (!result || result.isError) {
         const text = result && result.content && result.content[0] && typeof result.content[0].text === 'string'
           ? result.content[0].text
@@ -935,8 +1049,10 @@
         : null;
       renderRig(rig, result.structuredContent && result.structuredContent.source ? result.structuredContent.source : null, scFileName);
     } catch (error) {
-      state.loadStarted = false;
-      setStatus('Error: ' + (error && error.message ? error.message : 'failed to load rig'), true);
+      if (token !== state.loadToken) return;
+      state.loading = false;
+      state.activeRequestKey = '';
+      setStatus(formatErrorText(error && error.message ? error.message : 'failed to load rig'), true);
     }
   }
 
@@ -1075,19 +1191,23 @@
     applyHostContext(bridge.hostContext || {});
     state.handshakeDone = true;
     sendSizeChanged();
-    maybeLoad();
+    if (state.pendingArgs || state.pendingResult) {
+      maybeLoad();
+    } else if (!state.loaded && !state.toolError) {
+      clearFallbackTimer();
+      fallbackTimer = setTimeout(() => {
+        fallbackTimer = 0;
+        if (state.handshakeDone && !state.pendingArgs && !state.pendingResult && !state.loaded && !state.loading && !state.toolError) {
+          state.pendingArgs = { rigId: DEFAULT_RIG_ID };
+          maybeLoad();
+        }
+      }, 1200);
+    }
     return result;
   }).catch((error) => {
     setStatus('Host bridge unavailable: ' + (error && error.message ? error.message : 'unknown error'), true);
     return null;
   });
-
-  setTimeout(() => {
-    if (state.handshakeDone && !state.pendingArgs && !state.pendingResult && !state.loaded && !state.loadStarted) {
-      state.pendingArgs = { rigId: DEFAULT_RIG_ID };
-      maybeLoad();
-    }
-  }, 1200);
 })();
 </script>
 </body>
