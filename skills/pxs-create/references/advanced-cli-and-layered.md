@@ -8,7 +8,7 @@ Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli`, plain `pxs-gen` whe
 
 `.pxsrig`, `.json`, and `.rig.json` are the same UTF-8 `pxs-rig-character/1` JSON and are accepted identically by `rig starter`, `rig inspect`, `rig pack`, `rig pack --base`, `rig compile`, `rig stats`, `rig transcode`, `preview --bundle/--dir`, `pxs-gen export`, and the Viewer/Studio. `.pxsrig` is only a file extension; do not convert between them.
 
-For a zero-image start (no `image-generator`, `gemini-api`, or `pxs-gen ref` call required), use `pxs-gen rig starter --list` or `pxs-gen rig starter --id <id> --out <dir> [--with-vfx]`. The full zero-image quickstart and project integration flow live in `../../pxs-use/SKILL.md`.
+For a zero-image start (no `image-generator`, `gemini-api`, or `pxs-gen ref` call required), use `pxs-gen rig starter --list` or `pxs-gen rig starter --id <id> --out <dir> [--with-vfx]`, or compile a declarative `64×64` character locally via `zero-aigc-modular-pipeline.md` (`pxs-gen modular list`, `pxs-gen modular compile`). The full zero-image quickstart and project integration flow live in `../../pxs-use/SKILL.md`.
 
 ## Incremental `rig pack --base`
 
@@ -29,7 +29,7 @@ Rules:
 
 ## Bundle inspection and codec transcoding
 
-- `pxs-gen rig stats <file>` validates the bundle's `profile` against `RIG_PROFILES` and prints `{ schemaVersion, id, profile, codecs, layerCount, directions, actions, bytes }`. `codecs` contains `rle-b64/1` for `rig pack` and `rig compile` outputs.
+- `pxs-gen rig stats <file>` validates the bundle's `profile` against `RIG_PROFILES` and prints `{ schemaVersion, id, profile, codecs, layerCount, directions, actions, bytes }`. `codecs` contains `rle-b64/1` for `rig pack`, `rig compile`, and `modular compile` outputs.
 - `pxs-gen rig inspect <file>` adds `outfits`, `weapons`, `hats`, `palettes`, `cell`, `viewport`, `defaultOutfit`, and `snippet` (`{ html, js }`, pre-filled for `mountRig`) to the bundle inventory. It reports `directions` as `{ canonical, all }` and omits `layerCount`. Use it before previewing or integrating a bundle from elsewhere.
 - `pxs-gen rig transcode <file> --codec <rle-b64/1|raw-b64/1> --out <file>` switches the indexed payload codec. The output path must differ from the input path.
 

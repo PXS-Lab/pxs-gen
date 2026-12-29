@@ -24,12 +24,14 @@ const README_DOCS = [
 const PXS_USE_REFERENCE = 'skills/pxs-use/references/game-loop-and-engines.md';
 const PXS_CREATE_ADVANCED_REFERENCE = 'skills/pxs-create/references/advanced-cli-and-layered.md';
 const PXS_CREATE_MODULAR_REFERENCE = 'skills/pxs-create/references/zero-aigc-modular-pipeline.md';
+const PXS_ACTION_MODULAR_REFERENCE = 'skills/pxs-action-create/references/zero-aigc-modular-action.md';
 
 const REFERENCE_DOCS = [
   PXS_USE_REFERENCE,
   'skills/pxs-create/references/integration.md',
   PXS_CREATE_ADVANCED_REFERENCE,
   PXS_CREATE_MODULAR_REFERENCE,
+  PXS_ACTION_MODULAR_REFERENCE,
 ] as const;
 
 const REFRESHED_SKILLS = {
@@ -262,6 +264,52 @@ test('pxs-create skill and Zero-AIGC reference teach the full modular compile wo
     'pxs-rig-character/1',
   ]) {
     assert.equal(modularText.includes(token), true, `zero-aigc-modular-pipeline.md must mention ${token}`);
+  }
+});
+
+test('all four skills maintain Zero-AIGC and v0.2 Studio parity', () => {
+  const actionText = readFileSync(join(REPO_ROOT, SKILLS.action), 'utf8');
+  for (const token of [
+    'Zero-AIGC',
+    'ModularAnimationSpec',
+    'modular compile',
+    'references/zero-aigc-modular-action.md',
+  ]) {
+    assert.equal(actionText.includes(token), true, `pxs-action-create skill must mention ${token}`);
+  }
+
+  const actionModularText = readFileSync(join(REPO_ROOT, PXS_ACTION_MODULAR_REFERENCE), 'utf8');
+  for (const token of [
+    'ModularAnimationSpec',
+    'KeyframeSpec',
+    'LayerFrameTransform',
+    'partOverride',
+    'vfx_dual_cross',
+    'RecipeBundleInput',
+    'pxs-gen modular list',
+    'pxs-gen modular compile',
+  ]) {
+    assert.equal(actionModularText.includes(token), true, `${PXS_ACTION_MODULAR_REFERENCE} must mention ${token}`);
+  }
+
+  const useText = readFileSync(join(REPO_ROOT, SKILLS.use), 'utf8');
+  for (const token of ['modular compile', 'modularRigs', 'includeVfxBank', 'Play Mode', 'GIF89a']) {
+    assert.equal(useText.includes(token), true, `pxs-use skill must mention ${token}`);
+  }
+
+  const exportText = readFileSync(join(REPO_ROOT, SKILLS.export), 'utf8');
+  for (const token of ['modular compile', 'Zero-AIGC', 'GIF89a']) {
+    assert.equal(exportText.includes(token), true, `pxs-character-export skill must mention ${token}`);
+  }
+
+  const createText = readFileSync(join(REPO_ROOT, SKILLS.create), 'utf8');
+  for (const token of ['Play Mode', 'GIF89a']) {
+    assert.equal(createText.includes(token), true, `pxs-create skill must mention ${token}`);
+  }
+
+  const integrationText = readFileSync(join(REPO_ROOT, 'skills/pxs-create/references/integration.md'), 'utf8');
+  for (const token of ['modular compile', '<char-id>.pxsrig']) {
+    assert.equal(integrationText.includes(token), true, `integration.md must mention ${token}`);
   }
 });
 

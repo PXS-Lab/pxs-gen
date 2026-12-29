@@ -20,7 +20,8 @@ Requires Node `>= 22.18.0` and `pnpm` v12. Two lockstep npm packages ship from t
 ## Agent Skills
 
 - [pxs-create](skills/pxs-create/SKILL.md): End-to-end AIGC-Native and Zero-AIGC modular character creation, extraction, compilation, and integration workflow.
-- [pxs-action-create](skills/pxs-action-create/SKILL.md): Custom `pxs-action/1` keyframe authoring, weapon sockets, extraction, and compilation into existing rigs.
+- [pxs-action-create](skills/pxs-action-create/SKILL.md): Custom AIGC-Native `pxs-action/1` and Zero-AIGC `ModularAnimationSpec` authoring, weapon sockets, and compilation.
+- [Zero-AIGC modular action authoring](skills/pxs-action-create/references/zero-aigc-modular-action.md): Custom ModularAnimationSpec keyframes, 9 layer groups, 14 pose variants, modular VFX overrides, and modular compile workflow.
 - [pxs-character-export](skills/pxs-character-export/SKILL.md): Export workflows for indexed PNGs, LUTs, sprite sheets, GIFs, frames, engine metadata, manifests, and ZIP archives.
 - [pxs-use](skills/pxs-use/SKILL.md): Existing rig inspection, preview, PXS Studio MCP tool usage, and app integration without image generation.
 - [Zero-AIGC modular pipeline](skills/pxs-create/references/zero-aigc-modular-pipeline.md): Declarative 64x64 modular compiler workflow, built-in recipes and animations, custom RecipeBundleInput JSON, PartSpec ASCII grids, and anchor table.
