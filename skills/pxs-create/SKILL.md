@@ -34,7 +34,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
 
 1. **Detect the environment and lock the brief.** Done when the project type is detected and the user has confirmed the `profile`, the action list and whether a reference image is supplied, answering only what the prompt left open.
    - Project type, from the project root: `*.vue` files or `vue` in `package.json` → Vue; `.jsx`/`.tsx` or `react` in `package.json` → React; a `package.json` with neither whose entry runs in Node → Node headless; otherwise plain HTML.
-   - Run `pxs-gen ref --list-profiles`. Its JSON lists the ten `RIG_PROFILES` with the preset action ids each supports and the quadruped species `["cat_chibi", "dog_shiba", "fox_spirit", "teacup_piggy"]`.
+   - Run `pxs-gen ref --list-profiles`. Its JSON lists the twelve `RIG_PROFILES` with the preset action ids each supports and the quadruped species `["cat_chibi", "dog_shiba", "fox_spirit", "teacup_piggy"]`.
    - Propose the `profile` from the camera the project needs and ask only for what the prompt left open:
 
      | Need | `profile` | Cell | Canonical directions | Preset actions |
@@ -43,6 +43,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
      | Top-down hero | `chibi_32`, `cozy_48`, `studio_64` | 32 / 48 / 64 | `S`, `E`, `N` (`W` mirrored) | `idle`, `walk`, `run` |
      | Isometric 8-direction | `chibi_32_iso8`, `cozy_48_iso8`, `studio_64_iso8` | 32 / 48 / 64 | `S`, `SE`, `E`, `NE`, `N` (`SW`/`W`/`NW` mirrored) | `idle`, `walk`, `run` |
      | Heroic scale | `heroic_128` (top-down), `heroic_128_iso8` (isometric) | 128 | as the two rows above | `idle`, `walk`, `run` |
+     | Fine heroic scale | `heroic_256` (top-down), `heroic_256_iso8` (isometric) | 256 | as the two rows above | `idle`, `walk`, `run` |
      | Quadruped pet | `quad_pet_64` | 64 | isometric 8-direction | `idle`, `walk`, `run` |
 
    - `side_chibi_64` presets: `idle`, `walk`, `run`, `walk_exhausted`, `skid`, `jump`, `fall`, `roll`, `guard`, `parry_recoil`, `hit`, `death`, `attack_unarmed`, `cast` (14 weapon-independent actions) plus the backward-compatible `attack`.
@@ -67,10 +68,10 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - Generate `ref1.png` with `image-generator` (native transparent RGBA PNG prompt, plus `ref1_pose.png` and user reference if present) and save to `./.pxs-gen/<char-id>/ref1.png`.
    - **Pilot Gate (stop here).** Show `ref1.png` (Chat Canvas or path) and wait for approval or edits before generating action sheets. After edits, regenerate `ref1.png` (`--previous-interaction-id` on `gemini-api`) and ask again.
 4. **Emit action cards and generate raw sheets.** Done when every approved action has one sheet per canonical direction under `raw/`.
-   - `npx -y @pxs-gen/cli ref --id <actionId> --profile <id> [--dir <dir|all>] [--species <species>] [--layout <1x4|2x4>] [--background <transparent|magenta>] --out ./.pxs-gen/<char-id>/cards` emits grey-model card(s) and `prompts.json`. `--dir all` writes `cards/<DIR>/`; default is the profile's primary direction and `--background transparent`.
-   - `--species` requires `quad_pet_64` (default `dog_shiba`). For `heroic_128*`, default `--layout 1x4` emits `ref2_h0.png` and `ref2_h1.png`; `--layout 2x4` emits one `320x240` (`3200x2400` @ `10x`, `4:3`, `4K`) `ref2.png`.
+   - `npx -y @pxs-gen/cli ref --id <actionId> --profile <id> [--dir <dir|all>] [--species <species>] [--layout <1x2|1x4|2x4>] [--background <transparent|magenta>] --out ./.pxs-gen/<char-id>/cards` emits grey-model card(s) and `prompts.json`. `--dir all` writes `cards/<DIR>/`; default is the profile's primary direction and `--background transparent`.
+   - `--species` requires `quad_pet_64` (default `dog_shiba`). For `heroic_128*`, default `--layout 1x4` emits `ref2_h0.png` and `ref2_h1.png`; `--layout 2x4` emits one `320x240` (`3200x2400` @ `10x`, `4:3`, `4K`) `ref2.png`. For `heroic_256*`, default `--layout 1x2` emits 4 cards (`ref2_h0.png..ref2_h3.png`, `288x216`, `2880x2160` @ `10x`, `4:3`, `2K`; exact `4x` pitch on `1K` `1152x864`); `--layout 1x4` emits `ref2_h0.png` and `ref2_h1.png` (`512x288`, `4096x2304` @ `8x`, `16:9`, `4K`).
    - Generate each card with `image-generator` (native transparent RGBA PNG prompt) or `settings.nb3.cliCommand` via `gemini-api`, passing the card, prompt, and `ref1.png`. Keep grid, pose order, and cell size; warn before `1K` `1x4` `heroic_128*` (`lowPitchAlert: true`).
-   - Save as `raw/<actionId>.png` (single direction), `raw/<actionId>_<DIR>.png` (multi-direction or `heroic_128*` `2x4`), or `raw/<actionId>_<DIR>_h0.png` / `_h1.png` (`heroic_128*` `1x4`). Generate the approved set as one batch.
+   - Save as `raw/<actionId>.png` (single direction), `raw/<actionId>_<DIR>.png` (multi-direction or `heroic_128*` `2x4`), or `raw/<actionId>_<DIR>_h0.png`..`_h3.png` (`heroic_128*` `1x4` / `heroic_256*`). Generate the approved set as one batch.
 5. **Compile and check quality.** Done when one `rig pack` run reports zero `floatingFootAlerts` and a `maxLeakPct` within the extraction acceptance threshold.
    - `pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] --out ./.pxs-gen/<char-id>/rig.json`
    - `--outfit-id` defaults to `outfit`, `--outfit-label` defaults to the id, and omitting both leaves the bundle without an outfit.
@@ -81,11 +82,12 @@ Each step ends at a stated criterion; start the next one only when it holds.
      | `<actionId>=<rawPath>` | single-direction `side_chibi_64`; the preset keyframes, taxonomy and `preserveAirLift` load by themselves | `--action walk=<ws>/raw/walk.png` |
      | `<actionId>=<rawPath>@<action.json>` | a `side_chibi_64` action with a custom `pxs-action/1` spec | `--action slash=<ws>/raw/slash.png@<ws>/actions/slash.json` |
      | `<actionId>:<DIR>=<rawPath>` | multi-direction `2x4` profiles and `heroic_128*` `--layout 2x4` single-card cycle | `--action walk:S=<ws>/raw/walk_S.png` |
-     | `<actionId>:<DIR>=<h0.png>,<h1.png>` | `heroic_128` and `heroic_128_iso8` dual-card `1x4` cycle | `--action walk:S=<ws>/raw/walk_S_h0.png,<ws>/raw/walk_S_h1.png` |
+     | `<actionId>:<DIR>=<h0.png>,<h1.png>` | `heroic_128*` / `heroic_256*` dual-card `1x4` cycle (or `heroic_256*` 4-frame `1x2`) | `--action walk:S=<ws>/raw/walk_S_h0.png,<ws>/raw/walk_S_h1.png` |
+     | `<actionId>:<DIR>=<h0.png>,<h1.png>,<h2.png>,<h3.png>` | `heroic_256` and `heroic_256_iso8` quad-card `1x2` 8-frame cycle | `--action walk:S=<ws>/raw/walk_S_h0.png,<ws>/raw/walk_S_h1.png,<ws>/raw/walk_S_h2.png,<ws>/raw/walk_S_h3.png` |
 
-   - Single-card and dual-card specs cannot be mixed across directions of one action.
+   - Card counts cannot be mixed across directions of one action.
 
-   - The output is a `pxs-rig-character/1` bundle with `rle-b64/1` indices, compiled with `baseComposition: 'complete'` and `omitHairLayers: true`: each 24-color outfit carries complete zero-ghosting frames and the bundle reports `composition: 'complete'`.
+   - The output is a `pxs-rig-character/1` bundle with `rle-b64/1` indices, compiled with `baseComposition: 'complete'` and `omitHairLayers: true`: each complete outfit (24 colors, or 48 colors on `heroic_256*`) carries zero-ghosting frames and the bundle reports `composition: 'complete'`.
    - Extraction inside `pxs-gen extract` and `rig pack` auto-detects native transparent RGBA PNGs (`backgroundMode: 'alpha'`) with `#FF00FF` fallback (`backgroundMode: 'magenta'`), tolerates `1px` idle bounce in `floatingFootAlert`, and emits `lowPitchAlert` when native pitch is `< 6.5`.
    - Stdout is the summary JSON `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`. Read `maxLeakPct` and `floatingFootAlerts` before anything else.
    - On a failed check, redraw only the sheet behind each floating-foot alert and the sheet that drives `maxLeakPct`, then run `rig pack` again. Each sheet gets at most 2 redraw retries; a sheet that still fails ends the run, and the reply names its `<spec>` and metrics.
@@ -120,9 +122,9 @@ This workflow uses exactly these commands and flags; do not add a flag to any of
 
 | Command | Produces |
 |---|---|
-| `pxs-gen ref --list-profiles` | JSON: all ten `RIG_PROFILES` with their preset action ids, and species `["cat_chibi", "dog_shiba", "fox_spirit", "teacup_piggy"]` |
+| `pxs-gen ref --list-profiles` | JSON: all twelve `RIG_PROFILES` with their preset action ids, and species `["cat_chibi", "dog_shiba", "fox_spirit", "teacup_piggy"]` |
 | `pxs-gen ref --ref1 --profile <id> [--species <species>] [--background <transparent\|magenta>] --out <dir>` | `prompts.json` (`FACE_BUDGET`-based `ref1` prompt; default `transparent`) and `ref1_pose.png` when a pose template exists |
-| `pxs-gen ref --id <actionId> --profile <id> [--dir <dir\|all>] [--species <species>] [--layout <1x4\|2x4>] [--background <transparent\|magenta>] --out <dir>` | Grey-model reference card(s) and `prompts.json`; `--dir all` writes `<out>/<DIR>/`; `heroic_128*` writes `ref2_h0.png` + `ref2_h1.png` by default or single `ref2.png` (`320x240` virtual grid, `3200x2400` PNG @ `10x`, `4K`) with `--layout 2x4` |
+| `pxs-gen ref --id <actionId> --profile <id> [--dir <dir\|all>] [--species <species>] [--layout <1x2\|1x4\|2x4>] [--background <transparent\|magenta>] --out <dir>` | Grey-model reference card(s) and `prompts.json`; `--dir all` writes `<out>/<DIR>/`; `heroic_128*` writes `ref2_h0.png` + `ref2_h1.png` by default or single `ref2.png` (`320x240` virtual grid, `3200x2400` PNG @ `10x`, `4K`) with `--layout 2x4`; `heroic_256*` writes `ref2_h0..h3.png` (`288x216`, `2880x2160` @ `10x`) by default or `ref2_h0..h1.png` (`512x288`, `4096x2304` @ `8x`, `4K`) with `--layout 1x4` |
 | `pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>]` | `pxs-rig-character/1` bundle (`rle-b64/1`) and the summary JSON `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }` |
 | `pxs-gen rig vfx-bank --out <file.json>` | The bundled `vfx-bank/1` JSON written to the target path |
 | `pxs-gen modular list [--assets-dir <dir>]` | JSON: built-in recipes (`base_female`, `base_male`), 28 animations, 2 palettes, and body/equipment/VFX part IDs |

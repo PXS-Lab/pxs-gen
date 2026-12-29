@@ -14,7 +14,7 @@ Requires Node `>= 22.18.0` and `pnpm` v12. Two lockstep npm packages ship from t
 - [Character Studio](docs/character-studio.md): How-to guide for the loopback studio server, `.pxsrig` loading, `--slots-file` calibration, and portless HTML export.
 - [Runtime API](docs/runtime-api.md): Reference for package exports, loaders, `createRigPlayer`, `mountRig`, `<pxs-rig>`, slot schemas, and action availability.
 - [CLI reference](docs/cli-reference.md): Reference for all `@pxs-gen/cli` commands, flags, exit codes, and 10 export formats.
-- [Catalog](docs/catalog.md): Reference for the 8 shipped rigs, 10 `RIG_PROFILES`, 14 actions on `side_chibi_64_mvp`, 19 VFX assets, and 4 quadruped species.
+- [Catalog](docs/catalog.md): Reference for the 8 shipped rigs, 12 `RIG_PROFILES`, 14 actions on `side_chibi_64_mvp`, 19 VFX assets, and 4 quadruped species.
 - [Architecture](docs/architecture.md): Explanation of `complete` versus `layered` `Z0` to `Z8` compositing, codecs, slot suppression, VFX binding, and releases.
 
 ## Agent Skills

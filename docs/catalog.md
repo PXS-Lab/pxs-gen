@@ -1,6 +1,6 @@
 # Catalog
 
-This reference lists the 8 shipped character rigs, 10 defined `RIG_PROFILES`, the 14 actions on `side_chibi_64_mvp`, the 19 bundled VFX assets, and the 4 quadruped species. All shipped rigs use `composition: 'complete'`, 24-color outfits, omitted `hairLayers`, explicit `slotSchema`, and `rle-b64/1` compression.
+This reference lists the 8 shipped character rigs, 12 defined `RIG_PROFILES`, the 14 actions on `side_chibi_64_mvp`, the 19 bundled VFX assets, and the 4 quadruped species. All shipped rigs use `composition: 'complete'`, 24-color outfits, omitted `hairLayers`, explicit `slotSchema`, and `rle-b64/1` compression.
 
 ## Shipped rigs
 
@@ -22,7 +22,7 @@ Base strips use 24 colors on `side_chibi_64_mvp` and `quad_pet_64_shiba`, and 16
 
 ## Defined `RIG_PROFILES`
 
-`RIG_PROFILES` defines 10 profiles. `chibi_32` and `heroic_128_iso8` are defined without shipped starter rigs.
+`RIG_PROFILES` defines 12 profiles. `chibi_32`, `heroic_128_iso8`, `heroic_256`, and `heroic_256_iso8` are defined without shipped starter rigs.
 
 | Profile | Direction mode | Shipped rig |
 | --- | --- | --- |
@@ -35,6 +35,8 @@ Base strips use 24 colors on `side_chibi_64_mvp` and `quad_pet_64_shiba`, and 16
 | `studio_64_iso8` | `iso8` (8 dirs from 5 canonical) | `studio_64_iso8` |
 | `heroic_128` | `topdown4` (`S`, `E`, `N`, `W`) | `heroic_128_pilot` |
 | `heroic_128_iso8` | `iso8` (8 dirs from 5 canonical) | None |
+| `heroic_256` | `topdown4` (`S`, `E`, `N`, `W`) | None |
+| `heroic_256_iso8` | `iso8` (8 dirs from 5 canonical) | None |
 | `quad_pet_64` | `quad_iso8` (8 dirs from 5 canonical) | `quad_pet_64_shiba` |
 
 ## `side_chibi_64_mvp` actions

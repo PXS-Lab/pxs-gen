@@ -999,20 +999,22 @@ test('RigPlayer preserves pre-VFX RGBA bytes for legacy bundles and disabled VFX
   assert.deepEqual(disabled.renderFrame().rgba, second, 'disabled VFX preserves the second legacy frame');
 });
 
-test('RigPlayer registers all 10 profile direction tables', () => {
+test('RigPlayer registers all 12 profile direction tables', () => {
   const expected: Record<string, { codes: readonly string[]; canonical: readonly string[] }> = {
     side_chibi_64: { codes: ['R', 'L'], canonical: ['R'] },
     cozy_48: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'] },
     studio_64: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'] },
     chibi_32: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'] },
     heroic_128: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'] },
+    heroic_256: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'] },
     cozy_48_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'] },
     studio_64_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'] },
     chibi_32_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'] },
     heroic_128_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'] },
+    heroic_256_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'] },
     quad_pet_64: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'] },
   };
-  assert.equal(Object.keys(expected).length, 10);
+  assert.equal(Object.keys(expected).length, 12);
   for (const [profile, table] of Object.entries(expected)) {
     const bundle = makeBundle();
     bundle.profile = profile as unknown as RigCharacterBundle['profile'];

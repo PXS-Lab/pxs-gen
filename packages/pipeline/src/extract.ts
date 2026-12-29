@@ -20,22 +20,36 @@
  */
 
 import { decodePng, encodePng } from './png.ts';
-import { HEROIC_128_2X4_SLOTS } from './ref-card.ts';
+import { HEROIC_128_2X4_SLOTS, HEROIC_256_1X2_SLOTS } from './ref-card.ts';
 
-export type Archetype = 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'side_chibi_64' | 'quad_pet_64';
-export type ExtractLayout = 'auto' | '1x4' | '2x4';
+export type Archetype = 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'heroic_256' | 'side_chibi_64' | 'quad_pet_64';
+export type ExtractLayout = 'auto' | '1x2' | '1x4' | '2x4';
 export interface RgbaImage { width: number; height: number; rgba: Uint8Array; }
 export interface GridRgb { width: number; height: number; rgb: Uint8Array; }
+export interface GridConfig1x2 { cell: number; foot_y: number; grid: readonly [number, number]; centers: readonly [number, number]; base_y: number; x_bounds: readonly [number, number, number]; }
 export interface GridConfig1x4 { cell: number; foot_y: number; grid: readonly [number, number]; centers: readonly number[]; base_y: number; }
 export interface GridConfig2x4 { cell: number; foot_y: number; grid: readonly [number, number]; centers: readonly number[]; row_base_y: readonly number[]; x_bounds: readonly number[]; y_bounds: readonly number[]; }
 
-/** 1x4 16:9 virtual-grid layouts (nb3 ARCH_GRID + chibi_24). */
+/** 1x2 4:3 fine-pixel virtual-grid layouts. */
+export const ARCH_GRID_1X2: Record<'heroic_256', GridConfig1x2> = {
+  heroic_256: {
+    cell: 256,
+    foot_y: 220,
+    grid: HEROIC_256_1X2_SLOTS.grid,
+    centers: HEROIC_256_1X2_SLOTS.centers,
+    base_y: HEROIC_256_1X2_SLOTS.baseY,
+    x_bounds: HEROIC_256_1X2_SLOTS.xBounds,
+  },
+};
+
+/** 1x4 16:9 virtual-grid layouts (nb3 ARCH_GRID + chibi_24 + heroic_256). */
 export const ARCH_GRID: Record<Archetype, GridConfig1x4> = {
   chibi_24: { cell: 24, foot_y: 20, grid: [72, 40], centers: [10, 27, 44, 61], base_y: 34 },
   chibi_32: { cell: 32, foot_y: 27, grid: [96, 54], centers: [13, 36, 59, 82], base_y: 46 },
   cozy_48: { cell: 48, foot_y: 40, grid: [128, 72], centers: [17, 48, 79, 110], base_y: 58 },
   studio_64: { cell: 64, foot_y: 58, grid: [160, 90], centers: [20, 60, 100, 140], base_y: 75 },
   heroic_128: { cell: 128, foot_y: 110, grid: [256, 144], centers: [33, 96, 160, 223], base_y: 127 },
+  heroic_256: { cell: 256, foot_y: 220, grid: [512, 288], centers: [66, 192, 320, 446], base_y: 254 },
   side_chibi_64: { cell: 64, foot_y: 59, grid: [192, 108], centers: [24, 72, 120, 168], base_y: 92 },
   quad_pet_64: { cell: 64, foot_y: 51, grid: [200, 150], centers: [25, 75, 125, 175], base_y: 62 },
 };
@@ -59,7 +73,7 @@ export const ARCH_GRID_2X4: Record<'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio
 };
 
 export interface FrameStat { frame: number; h: number; w: number; tx?: number; ty?: number; y0?: number; y1?: number; footY?: number | null; clip?: boolean; }
-export interface ExtractTelemetry { archetype: Archetype; layout: '1x4' | '1x4-auto-pitch' | '2x4' | '2x4-quad-fixed-slot'; grid: readonly [number, number]; cell: number; leak_pct: number; var_score: number; floatingFootAlert: boolean; backgroundMode: 'alpha' | 'magenta'; lowPitchAlert: boolean; nativePitch?: readonly [number, number]; lockHead?: { neckY: number; appliedDx: number[] }; frames: FrameStat[]; }
+export interface ExtractTelemetry { archetype: Archetype; layout: '1x2' | '1x4' | '1x4-auto-pitch' | '2x4' | '2x4-quad-fixed-slot'; grid: readonly [number, number]; cell: number; leak_pct: number; var_score: number; floatingFootAlert: boolean; backgroundMode: 'alpha' | 'magenta'; lowPitchAlert: boolean; nativePitch?: readonly [number, number]; lockHead?: { neckY: number; appliedDx: number[] }; frames: FrameStat[]; }
 export interface ExtractResult extends ExtractTelemetry { strip: RgbaImage; }
 export interface ExtractOptions { archetype: Archetype; layout?: ExtractLayout; autoPitch?: boolean; lockHead?: boolean; headRatio?: number; preserveAirLift?: boolean; }
 
@@ -69,7 +83,7 @@ export const LOW_PITCH_THRESHOLD = 6.5;
 export const FLOATING_FOOT_TOLERANCE_PX = 1;
 
 const SHIFTS = [-0.45, -0.35, -0.25, -0.15, -0.05, 0.05, 0.15, 0.25, 0.35, 0.45] as const;
-const HEAD_RATIO_BY_CELL: Record<number, number> = { 24: 0.5, 32: 0.5, 48: 0.52, 64: 0.36, 128: 0.3 };
+const HEAD_RATIO_BY_CELL: Record<number, number> = { 24: 0.5, 32: 0.5, 48: 0.52, 64: 0.36, 128: 0.3, 256: 0.3 };
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const isLowPitch = (pitchX: number, pitchY: number): boolean => Math.min(pitchX, pitchY) < LOW_PITCH_THRESHOLD;
 /** 2x4 sheets whose native pixel-block pitch is within this many px of the nominal grid keep the fixed-pitch sampler. */
@@ -404,6 +418,40 @@ function copyCropIntoCell(dest: Uint8Array, destX0: number, cellW: number, cellH
       dest[d] = src[s]; dest[d + 1] = src[s + 1]; dest[d + 2] = src[s + 2]; dest[d + 3] = src[s + 3];
     }
   }
+}
+
+function extract2Frames(img: RgbaImage, archetype: keyof typeof ARCH_GRID_1X2, alphaMode = false): ExtractResult {
+  const cfg = ARCH_GRID_1X2[archetype], { cell } = cfg, [gw, gh] = cfg.grid;
+  const sx = img.width / gw, sy = img.height / gh;
+  let rgba: Uint8Array;
+  let leak_pct: number;
+  let var_score: number;
+  if (alphaMode) {
+    const sampled = sampleRegionRgba(img, sx, sy, 0, 0, gw, gh, SAMPLE_1X4);
+    rgba = sampled.image.rgba; leak_pct = sampled.leak_pct; var_score = sampled.var_score;
+  } else {
+    const sampled = sampleVirtualGrid(img, gw, gh);
+    rgba = removeMagentaAndDefringe(sampled.grid); leak_pct = sampled.leak_pct; var_score = sampled.var_score;
+  }
+  const stripRgba = new Uint8Array(cell * 2 * cell * 4), frames: FrameStat[] = [];
+  for (let i = 0; i < 2; i += 1) {
+    const x0 = cfg.x_bounds[i]!, x1 = cfg.x_bounds[i + 1]!, sw = x1 - x0, sh = gh;
+    const slot = new Uint8Array(sw * sh * 4);
+    for (let y = 0; y < sh; y += 1) slot.set(rgba.subarray((y * gw + x0) * 4, (y * gw + x1) * 4), y * sw * 4);
+    pruneSlivers(slot, sw, sh, 'lr', 90);
+    const box = bboxOf(slot, sw, sh);
+    if (!box) { frames.push({ frame: i + 1, h: 0, w: 0, footY: null }); continue; }
+    const fh = box.y1 - box.y0 + 1, fw = box.x1 - box.x0 + 1;
+    const coreY0 = Math.max(0, Math.round(fh * 0.38)), coreY1 = Math.min(fh, Math.max(coreY0 + 4, Math.round(fh * 0.7)));
+    const coreXs: number[] = [];
+    for (let y = box.y0 + coreY0; y < Math.min(sh, box.y0 + coreY1); y += 1) for (let x = box.x0; x <= box.x1; x += 1) if (slot[(y * sw + x) * 4 + 3] > 0) coreXs.push(x - box.x0);
+    const headCx = coreXs.length > 0 ? medianOf(coreXs) : fw / 2;
+    const tx = clamp(Math.round(cell / 2 - headCx), 1, Math.max(1, cell - 1 - fw)), ty = clamp(box.y0 + (cfg.foot_y - cfg.base_y), 1, Math.max(1, cell - 1 - fh));
+    copyCropIntoCell(stripRgba, i * cell, cell * 2, cell, slot, sw, { x0: box.x0, y0: box.y0, w: fw, h: fh }, tx, ty);
+    const footY = ty + fh - 1;
+    frames.push({ frame: i + 1, h: fh, w: fw, tx, ty, y0: ty, y1: footY, footY });
+  }
+  return { archetype, layout: '1x2', grid: cfg.grid, cell, leak_pct: round2(leak_pct), var_score: round2(var_score), floatingFootAlert: floatingFootAlert(frames.map((f) => f.footY ?? null)), backgroundMode: alphaMode ? 'alpha' : 'magenta', lowPitchAlert: isLowPitch(sx, sy), nativePitch: [round2(sx), round2(sy)], frames, strip: { width: cell * 2, height: cell, rgba: stripRgba } };
 }
 
 function extract4Frames(img: RgbaImage, archetype: Archetype, alphaMode = false): ExtractResult {
@@ -1198,9 +1246,8 @@ function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype, preserveA
   };
 }
 
-function readStripFrame(stripRgba: Uint8Array, cell: number, index: number): Uint8Array {
+function readStripFrame(stripRgba: Uint8Array, cell: number, index: number, width = cell * 4): Uint8Array {
   const out = new Uint8Array(cell * cell * 4);
-  const width = cell * 4;
   for (let y = 0; y < cell; y += 1) {
     const start = (y * width + index * cell) * 4;
     out.set(stripRgba.subarray(start, start + cell * 4), y * cell * 4);
@@ -1208,8 +1255,7 @@ function readStripFrame(stripRgba: Uint8Array, cell: number, index: number): Uin
   return out;
 }
 
-function writeStripFrame(stripRgba: Uint8Array, cell: number, index: number, frame: Uint8Array): void {
-  const width = cell * 4;
+function writeStripFrame(stripRgba: Uint8Array, cell: number, index: number, frame: Uint8Array, width = cell * 4): void {
   for (let y = 0; y < cell; y += 1) {
     stripRgba.set(frame.subarray(y * cell * 4, (y + 1) * cell * 4), (y * width + index * cell) * 4);
   }
@@ -1266,7 +1312,7 @@ function autoDetectNeckY(ref: Uint8Array, cell: number, y0: number, refH: number
 /** Optional rigid head/hat lock (stabilize_strip.py port) + whole-body core-band X alignment. */
 function stabilizeStrip(strip: RgbaImage, cell: number, lockHead: boolean, headRatioOverride?: number): { strip: RgbaImage; neckY: number | null; appliedDx: number[] } {
   const n = Math.floor(strip.width / cell), headRatio = headRatioOverride ?? HEAD_RATIO_BY_CELL[cell] ?? 0.4;
-  const frames = Array.from({ length: n }, (_, i) => readStripFrame(strip.rgba, cell, i));
+  const frames = Array.from({ length: n }, (_, i) => readStripFrame(strip.rgba, cell, i, strip.width));
   const boxes = frames.map((fr) => bboxOf(fr, cell, cell)), y0s = boxes.map((b) => (b ? b.y0 : 0)), hs = boxes.map((b) => (b ? b.y1 - b.y0 + 1 : 0));
   const ref = frames[0], appliedDx: number[] = [], aligned: Uint8Array[] = [];
   for (let i = 0; i < n; i += 1) {
@@ -1290,20 +1336,29 @@ function stabilizeStrip(strip: RgbaImage, cell: number, lockHead: boolean, headR
     }
   }
   const out = new Uint8Array(n * cell * cell * 4);
-  for (let i = 0; i < n; i += 1) writeStripFrame(out, cell, i, aligned[i]);
+  for (let i = 0; i < n; i += 1) writeStripFrame(out, cell, i, aligned[i], strip.width);
   return { strip: { width: cell * n, height: cell, rgba: out }, neckY, appliedDx };
 }
 
-/** Full extractor: auto-detects 2x4 vs 1x4, auto-pitch for side_chibi_64, optional lock-head. */
+/** Full extractor: auto-detects 2x4 vs 1x2 vs 1x4, auto-pitch for side_chibi_64, optional lock-head. */
 export function extractNb3(img: RgbaImage, options: ExtractOptions): ExtractResult {
   const { archetype } = options;
   const alphaMode = hasTransparentBackground(img);
   let layout = options.layout ?? 'auto';
-  if (archetype === 'quad_pet_64' && layout === '1x4') throw new Error('1x4 layout unsupported for archetype quad_pet_64 (use auto or 2x4)');
-  if (layout === 'auto') layout = img.width / Math.max(1, img.height) < 1.5 && archetype in ARCH_GRID_2X4 ? '2x4' : '1x4';
+  if (archetype === 'quad_pet_64' && (layout === '1x4' || layout === '1x2')) throw new Error(`${layout} layout unsupported for archetype quad_pet_64 (use auto or 2x4)`);
+  if (layout === 'auto') {
+    if (img.width / Math.max(1, img.height) < 1.5) {
+      layout = archetype in ARCH_GRID_2X4 ? '2x4' : archetype in ARCH_GRID_1X2 ? '1x2' : '1x4';
+    } else {
+      layout = '1x4';
+    }
+  }
   let result: ExtractResult;
   if (archetype === 'quad_pet_64') result = extract8FramesQuad2x4(img, alphaMode);
-  else if (layout === '2x4') {
+  else if (layout === '1x2') {
+    if (!(archetype in ARCH_GRID_1X2)) throw new Error(`1x2 layout unsupported for archetype ${archetype}`);
+    result = extract2Frames(img, archetype as keyof typeof ARCH_GRID_1X2, alphaMode);
+  } else if (layout === '2x4') {
     if (!(archetype in ARCH_GRID_2X4)) throw new Error(`2x4 layout unsupported for archetype ${archetype}`);
     result = extract8Frames2x4(img, archetype as Exclude<keyof typeof ARCH_GRID_2X4, 'quad_pet_64'>, alphaMode);
   } else if (options.autoPitch || archetype === 'side_chibi_64') result = extract4FramesAutoPitch(img, archetype, options.preserveAirLift === true, alphaMode);

@@ -14,7 +14,7 @@ const HUMANOID_IDS: readonly RigProfileId[] = [
   'side_chibi_64', 'chibi_32',
 ];
 const NO_WEAPON_IDS: readonly RigProfileId[] = [
-  'cozy_48', 'cozy_48_iso8', 'heroic_128', 'heroic_128_iso8',
+  'cozy_48', 'cozy_48_iso8', 'heroic_128', 'heroic_128_iso8', 'heroic_256', 'heroic_256_iso8',
 ];
 const FLOAT_WEAPON_IDS: readonly RigProfileId[] = [
   'studio_64', 'studio_64_iso8', 'chibi_32_iso8',

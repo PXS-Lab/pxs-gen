@@ -180,6 +180,20 @@ const PROFILE_DIRECTIONS: Readonly<Record<string, RigDirectionTable>> = {
       { from: 'NE', to: 'NW', flipX: true },
     ],
   },
+  heroic_256: {
+    codes: ['S', 'E', 'N', 'W'],
+    canonical: ['S', 'E', 'N'],
+    mirror: [{ from: 'E', to: 'W', flipX: true }],
+  },
+  heroic_256_iso8: {
+    codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
+    canonical: ['S', 'SE', 'E', 'NE', 'N'],
+    mirror: [
+      { from: 'SE', to: 'SW', flipX: true },
+      { from: 'E', to: 'W', flipX: true },
+      { from: 'NE', to: 'NW', flipX: true },
+    ],
+  },
   quad_pet_64: {
     codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
     canonical: ['S', 'SE', 'E', 'NE', 'N'],

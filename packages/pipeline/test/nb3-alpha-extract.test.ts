@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   ARCH_GRID,
+  ARCH_GRID_1X2,
   ARCH_GRID_2X4,
   FLOATING_FOOT_TOLERANCE_PX,
   LOW_PITCH_THRESHOLD,
@@ -660,4 +661,74 @@ test('CLI pxs-gen extract supports 4608x2592 (>4096) transparent PNG and records
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('heroic_256 1x2 (288x216, 4:3) and 1x4 (512x288, 16:9) support composeActionCard, buildPrompt, and alpha/magenta extraction', () => {
+  const cfg1x2 = ARCH_GRID_1X2.heroic_256;
+  assert.deepEqual(cfg1x2.grid, [288, 216]);
+  const makeHeroic256_1x2 = (background: Rgba4, scale: number, fill: Rgba4): RgbaImage => {
+    const [gw, gh] = cfg1x2.grid;
+    const img = makeImage(gw * scale, gh * scale, background);
+    for (let f = 0; f < 2; f += 1) {
+      const cx = cfg1x2.centers[f]!;
+      const bottom = cfg1x2.base_y;
+      const top = bottom - 159;
+      for (let vy = top; vy <= bottom; vy += 1) {
+        for (let vx = cx - 20; vx <= cx + 20; vx += 1) {
+          const color = vx === cx - 20 || vx === cx + 20 || vy === top || vy === bottom ? BLACK : fill;
+          paintRect(img, vx * scale, vy * scale, (vx + 1) * scale - 1, (vy + 1) * scale - 1, color);
+        }
+      }
+    }
+    return img;
+  };
+
+  const composed1x2 = composeActionCard({ archetype: 'heroic_256', actionId: 'walk', layout: '1x2', grid: makeHeroic256_1x2(TRANSPARENT, 1, BLUE) });
+  assert.deepEqual([composed1x2.meta.width, composed1x2.meta.height], [2880, 2160]);
+  assert.equal(composed1x2.meta.frames, 2);
+
+  const p1x2 = buildPrompt({ channel: 'A', kind: 'action', archetype: 'heroic_256', actionId: 'walk', layout: '1x2', background: 'transparent' });
+  assert.equal(p1x2.settings.aspectRatio, '4:3');
+  assert.equal(p1x2.settings.nb3.imageSize, '2K');
+
+  const p1x4 = buildPrompt({ channel: 'A', kind: 'action', archetype: 'heroic_256', actionId: 'walk', layout: '1x4', background: 'transparent' });
+  assert.equal(p1x4.settings.aspectRatio, '16:9');
+  assert.equal(p1x4.settings.nb3.imageSize, '4K');
+
+  // 1K 4:3 exact 4x pitch flags lowPitchAlert: true
+  const lowAlpha = extractNb3(makeHeroic256_1x2(TRANSPARENT, 4, BLUE), { archetype: 'heroic_256', layout: 'auto' });
+  assert.equal(lowAlpha.layout, '1x2');
+  assert.equal(lowAlpha.backgroundMode, 'alpha');
+  assert.equal(lowAlpha.lowPitchAlert, true);
+  assert.deepEqual(lowAlpha.nativePitch, [4, 4]);
+  assert.deepEqual([lowAlpha.strip.width, lowAlpha.strip.height], [512, 256]);
+  assert.equal(lowAlpha.floatingFootAlert, false);
+  assert.equal(lowAlpha.leak_pct, 0);
+
+  // 2K+ 4:3 8x pitch clears lowPitchAlert
+  const hiMag = extractNb3(makeHeroic256_1x2(PURE_MAGENTA, 8, BLUE), { archetype: 'heroic_256', layout: 'auto' });
+  assert.equal(hiMag.layout, '1x2');
+  assert.equal(hiMag.backgroundMode, 'magenta');
+  assert.equal(hiMag.lowPitchAlert, false);
+  assert.deepEqual([hiMag.strip.width, hiMag.strip.height], [512, 256]);
+
+  // 1x4 4K 8x pitch (4096x2304)
+  const cfg1x4 = ARCH_GRID.heroic_256;
+  const img1x4 = makeImage(cfg1x4.grid[0] * 8, cfg1x4.grid[1] * 8, TRANSPARENT);
+  for (let f = 0; f < 4; f += 1) {
+    const cx = cfg1x4.centers[f]!;
+    const bottom = cfg1x4.base_y;
+    const top = bottom - 159;
+    for (let vy = top; vy <= bottom; vy += 1) {
+      for (let vx = cx - 20; vx <= cx + 20; vx += 1) {
+        const color = vx === cx - 20 || vx === cx + 20 || vy === top || vy === bottom ? BLACK : BLUE;
+        paintRect(img1x4, vx * 8, vy * 8, (vx + 1) * 8 - 1, (vy + 1) * 8 - 1, color);
+      }
+    }
+  }
+  const res1x4 = extractNb3(img1x4, { archetype: 'heroic_256', layout: 'auto' });
+  assert.equal(res1x4.layout, '1x4');
+  assert.equal(res1x4.backgroundMode, 'alpha');
+  assert.equal(res1x4.lowPitchAlert, false);
+  assert.deepEqual([res1x4.strip.width, res1x4.strip.height], [1024, 256]);
 });

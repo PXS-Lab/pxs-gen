@@ -25,6 +25,7 @@ Included content
 - cozy_48/{iso8,topdown4}/{idle,walk,run}.png
 - studio_64/{iso8,topdown4}/{idle,walk,run}.png
 - heroic_128/{iso8,topdown4}/{idle,walk,run}.png
+- heroic_256/{iso8,topdown4}/{idle,walk,run}.png (clean-room CC0 fine-pixel 256×256 strips derived from the CC0 heroic_128 library)
 - side_chibi_64/side2/{idle,walk,run}.png
 - quad_pet_64/{cat_chibi,dog_shiba,fox_spirit,teacup_piggy}/iso8/{idle,walk,run,ref1_pose_SE}.png
 

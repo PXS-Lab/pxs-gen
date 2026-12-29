@@ -11,7 +11,7 @@ import type { WeaponClass } from '@pxs-gen/runtime';
 import { FACE_BUDGET, type FaceBudget } from './ref-card.ts';
 import type { Archetype } from './extract.ts';
 
-export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'chibi_32_iso8' | 'cozy_48' | 'cozy_48_iso8' | 'studio_64' | 'studio_64_iso8' | 'heroic_128' | 'heroic_128_iso8' | 'quad_pet_64';
+export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'chibi_32_iso8' | 'cozy_48' | 'cozy_48_iso8' | 'studio_64' | 'studio_64_iso8' | 'heroic_128' | 'heroic_128_iso8' | 'heroic_256' | 'heroic_256_iso8' | 'quad_pet_64';
 
 /** Maps profiles without a dedicated extractor archetype onto their base grid archetype. */
 export const PROFILE_ARCHETYPE: Readonly<Partial<Record<RigProfileId, Archetype>>> = {
@@ -19,8 +19,18 @@ export const PROFILE_ARCHETYPE: Readonly<Partial<Record<RigProfileId, Archetype>
   studio_64_iso8: 'studio_64',
   chibi_32_iso8: 'chibi_32',
   heroic_128_iso8: 'heroic_128',
+  heroic_256_iso8: 'heroic_256',
   quad_pet_64: 'quad_pet_64',
 };
+
+export const MAX_PALETTE_COLORS_DEFAULT = 24;
+export const MAX_PALETTE_COLORS_FINE = 48;
+
+export function maxPaletteColorsForProfile(profileId: string): number {
+  return profileId === 'heroic_256' || profileId === 'heroic_256_iso8'
+    ? MAX_PALETTE_COLORS_FINE
+    : MAX_PALETTE_COLORS_DEFAULT;
+}
 export type PerspectiveKind = 'side2' | 'topdown4' | 'iso8' | 'quad_iso8';
 export type SocketId = 'hand_R' | 'hand_L' | 'weapon_float' | 'back' | 'head_top' | 'neck' | 'mouth';
 export const SOCKET_IDS: readonly SocketId[] = ['hand_R', 'hand_L', 'weapon_float', 'back', 'head_top', 'neck', 'mouth'];
@@ -33,7 +43,7 @@ export type WeaponCarryMode = 'float' | 'back' | 'hand';
 export const WEAPON_CARRY_MODES: readonly WeaponCarryMode[] = ['float', 'back', 'hand'];
 export type ActionWeaponSocket = 'weapon_float' | 'hand_R';
 export const ACTION_WEAPON_SOCKETS: readonly ActionWeaponSocket[] = ['weapon_float', 'hand_R'];
-export type CardLayout = '1x4' | '2x4';
+export type CardLayout = '1x2' | '1x4' | '2x4';
 
 export interface VirtualGridSpec {
   layout: CardLayout;
@@ -610,6 +620,73 @@ export const HEROIC_128_ISO8_PROFILE: RigProfile = {
   directions: structuredClone(ISO8_DIRECTIONS),
 };
 
+export const HEROIC_256_PROFILE: RigProfile = {
+  schemaVersion: 'rig-profile/1',
+  id: 'heroic_256',
+  cell: 256,
+  footY: 220,
+  perspective: { kind: 'topdown4', pitchSin: 0.5, bodyYawDeg: 0, headYawDeg: 0 },
+  directions: structuredClone(TOPDOWN4_DIRECTIONS),
+  virtualGrid: {
+    layout: '1x2',
+    width: 288,
+    height: 216,
+    centers: [72, 216],
+    baseY: 196,
+    scale: 10,
+  },
+  viewport: { width: 256, height: 296, baseOffsetY: 32 },
+  faceBudget: FACE_BUDGET.heroic_256,
+  headHairSplit: {
+    headBox: { x0: 0.34, y0: 0.19, x1: 0.66, y1: 0.44 },
+    crownBox: { x0: 0.34, y0: 0.19, x1: 0.66, y1: 0.28 },
+    bangsBox: { x0: 0.41, y0: 0.28, x1: 0.59, y1: 0.38 },
+    backBox: { x0: 0.32, y0: 0.24, x1: 0.68, y1: 0.44 },
+  },
+  neckY: 0.405,
+  weaponFloatBob: [2, -2, 2, -2, 2, -2, 2, -2],
+  body: {
+    headRx: 19.6, headRy: 22.0, headRz: 19.2, headY: 157.0,
+    chestRx: 16.6, chestRy: 19.6, chestRz: 12.0, chestY: 115.0,
+    waistRx: 13.2, waistRy: 10.8, waistRz: 10.6, waistY: 89.0,
+    hipY: 77.0, hipX: 9.4, shY: 123.0, shX: 18.0,
+    creaseDz: 5.2, eyeW: 4, eyeH: 6,
+    eyeRel: {
+      0: [[-8, 2], [4, 2]],
+      1: [[2, 2], [10, 0]],
+      2: [[12, 0]],
+      6: [[-14, 0]],
+      7: [[-4, 2], [-12, 0]],
+    },
+  },
+  ikParams: {
+    upperArm: 25.2, foreArm: 23.6, armRa: 6.1, armRb: 5.0, handR: 5.4,
+    legRa: 8.5, legRb: 6.5, ankleR: 5.1, footR: 6.1, toeLen: 8.8,
+    ankleY0: 6.8, legRestLength: 70.2, legL1Factor: 0.535, legL2Factor: 0.495,
+  },
+  sockets: {
+    head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { x: 0, y: 0 } },
+    back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
+  },
+  capabilities: {
+    actions: ['walk'],
+    weapons: [],
+    hats: [],
+    partIdMask: true,
+    indexedLut: true,
+    unifiedOutline: true,
+  },
+  equipmentSlots: NO_WEAPON_EQUIPMENT_SLOTS,
+  primaryWeaponSlot: null,
+};
+
+export const HEROIC_256_ISO8_PROFILE: RigProfile = {
+  ...structuredClone(HEROIC_256_PROFILE),
+  id: 'heroic_256_iso8',
+  perspective: { kind: 'iso8', pitchSin: 0.4472, bodyYawDeg: 0, headYawDeg: 0 },
+  directions: structuredClone(ISO8_DIRECTIONS),
+};
+
 export const QUAD_PET_64_PROFILE: RigProfile = {
   schemaVersion: 'rig-profile/1',
   id: 'quad_pet_64',
@@ -675,6 +752,8 @@ export const RIG_PROFILES: Readonly<Partial<Record<RigProfileId, RigProfile>>> =
   chibi_32_iso8: CHIBI_32_ISO8_PROFILE,
   heroic_128: HEROIC_128_PROFILE,
   heroic_128_iso8: HEROIC_128_ISO8_PROFILE,
+  heroic_256: HEROIC_256_PROFILE,
+  heroic_256_iso8: HEROIC_256_ISO8_PROFILE,
   quad_pet_64: QUAD_PET_64_PROFILE,
 };
 

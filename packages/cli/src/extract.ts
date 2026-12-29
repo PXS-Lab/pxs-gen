@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
+  ARCH_GRID_1X2,
   ARCH_GRID_2X4,
   canonicalStringify,
   decodePng,
@@ -29,8 +30,8 @@ function required(values: Map<string, string>, flag: string): string {
 
 function parseLayout(value: string | undefined): ExtractLayout {
   if (value === undefined) return 'auto';
-  if (value !== '1x4' && value !== '2x4') {
-    throw new CliError('INPUT_INVALID', `invalid layout "${value}" (expected 1x4 or 2x4)`);
+  if (value !== '1x2' && value !== '1x4' && value !== '2x4') {
+    throw new CliError('INPUT_INVALID', `invalid layout "${value}" (expected 1x2, 1x4, or 2x4)`);
   }
   return value;
 }
@@ -57,11 +58,14 @@ export async function runExtract(args: readonly string[]): Promise<WorkspaceComm
   const profile = getRigProfile(profileId);
   const direction = parseDirection(values.get('--dir'), profile);
   const archetype = (PROFILE_ARCHETYPE[profile.id] ?? profile.id) as Archetype;
+  if (layout === '1x2' && !Object.hasOwn(ARCH_GRID_1X2, archetype)) {
+    throw new CliError('INPUT_INVALID', `1x2 layout unsupported for profile ${profileId}`);
+  }
   if (layout === '2x4' && !Object.hasOwn(ARCH_GRID_2X4, archetype)) {
     throw new CliError('INPUT_INVALID', `2x4 layout unsupported for profile ${profileId}`);
   }
-  if (layout === '1x4' && archetype === 'quad_pet_64') {
-    throw new CliError('INPUT_INVALID', `1x4 layout unsupported for profile ${profileId}`);
+  if ((layout === '1x4' || layout === '1x2') && archetype === 'quad_pet_64') {
+    throw new CliError('INPUT_INVALID', `${layout} layout unsupported for profile ${profileId}`);
   }
 
   let bytes: Uint8Array;

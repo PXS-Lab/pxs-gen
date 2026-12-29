@@ -23,7 +23,7 @@ import {
   type SerializedActionDirection,
   type SerializedLayerSet,
 } from './rig-pipeline.ts';
-import { RIG_PROFILES, getRigProfile, type RigProfile, type RigProfileId } from './rig-profile.ts';
+import { maxPaletteColorsForProfile, RIG_PROFILES, getRigProfile, type RigProfile, type RigProfileId } from './rig-profile.ts';
 
 export interface RigPackSummary {
   id: string;
@@ -60,7 +60,7 @@ interface SingleDraft {
 
 interface MultiDirectionDraft {
   kind: 'multi';
-  dualCard: boolean;
+  cardCount: number;
   directions: Map<string, readonly string[]>;
 }
 
@@ -207,7 +207,7 @@ function parseDirectionalSpec(
   spec: string,
   profile: RigProfile,
   resolvePath: RigPackPathResolver,
-): { paths: readonly string[]; dualCard: boolean } {
+): { paths: readonly string[]; cardCount: number } {
   const canonical = profile.directions.canonical;
   if (!canonical.includes(direction)) {
     if (profile.directions.codes.includes(direction)) {
@@ -222,30 +222,47 @@ function parseDirectionalSpec(
     );
   }
 
+  const isHeroic128 = profile.id === 'heroic_128' || profile.id === 'heroic_128_iso8';
+  const isHeroic256 = profile.id === 'heroic_256' || profile.id === 'heroic_256_iso8';
   const cards = right.split(',');
-  if (cards.length > 2 || cards.some((card) => card.length === 0)) {
-    fail(`malformed action spec "${spec}": expected <rawPath> or <h0.png>,<h1.png>`);
+  if (cards.length > 4 || cards.length === 3 || cards.some((card) => card.length === 0)) {
+    fail(`malformed action spec "${spec}": expected <rawPath>, <h0.png>,<h1.png>, or <h0.png>,<h1.png>,<h2.png>,<h3.png>`);
   }
-  if (cards.length === 2) {
-    if (profile.id !== 'heroic_128' && profile.id !== 'heroic_128_iso8') {
+  if (cards.length === 4) {
+    if (!isHeroic256) {
       fail(
-        `dual-card action spec "${spec}" is only supported for heroic_128 and heroic_128_iso8 `
+        `quad-card action spec "${spec}" is only supported for heroic_256 and heroic_256_iso8 `
         + `(got profile ${profile.id})`,
       );
     }
     const paths = cards.map((card) => resolveFile(card, resolvePath(card), 'raw sheet'));
-    return { paths, dualCard: true };
+    return { paths, cardCount: 4 };
+  }
+  if (cards.length === 2) {
+    if (!isHeroic128 && !isHeroic256) {
+      fail(
+        `dual-card action spec "${spec}" is only supported for heroic_128, heroic_128_iso8, heroic_256, and heroic_256_iso8 `
+        + `(got profile ${profile.id})`,
+      );
+    }
+    const paths = cards.map((card) => resolveFile(card, resolvePath(card), 'raw sheet'));
+    return { paths, cardCount: 2 };
   }
 
-  const isHeroic = profile.id === 'heroic_128' || profile.id === 'heroic_128_iso8';
-  if (!isHeroic && (profile.virtualGrid.layout !== '2x4' || canonical.length <= 1)) {
+  if (isHeroic256) {
+    fail(
+      `single-card action spec "${spec}" is unsupported for profile ${profile.id} `
+      + '(use dual-card 1x4 "<h0.png>,<h1.png>" or quad-card 1x2 "<h0.png>,<h1.png>,<h2.png>,<h3.png>")',
+    );
+  }
+  if (!isHeroic128 && (profile.virtualGrid.layout !== '2x4' || canonical.length <= 1)) {
     fail(
       `directional action spec "${spec}" requires a multi-direction 2x4 profile `
       + `(got ${profile.id}; heroic_128 and heroic_128_iso8 accept single-card 2x4 or dual-card "<h0.png>,<h1.png>" specs)`,
     );
   }
   const resolved = resolveFile(right, resolvePath(right), 'raw sheet');
-  return { paths: [resolved], dualCard: false };
+  return { paths: [resolved], cardCount: 1 };
 }
 
 /**
@@ -255,7 +272,8 @@ function parseDirectionalSpec(
  * - `<actionId>=<rawPath>` (side_chibi_64 preset action)
  * - `<actionId>=<rawPath>@<action.json>` (side_chibi_64 custom pxs-action/1 spec)
  * - `<actionId>:<DIR>=<rawPath>` (multi-direction 2x4 profile)
- * - `<actionId>:<DIR>=<h0.png>,<h1.png>` (heroic_128 / heroic_128_iso8 dual-card period)
+ * - `<actionId>:<DIR>=<h0.png>,<h1.png>` (heroic_128* dual-card 1x4 or heroic_256* dual-card 1x4/1x2)
+ * - `<actionId>:<DIR>=<h0.png>,<h1.png>,<h2.png>,<h3.png>` (heroic_256* quad-card 1x2 cycle)
  */
 export function parseRigPackSpecs(
   specs: readonly string[],
@@ -308,12 +326,15 @@ export function parseRigPackSpecs(
     if (existing !== undefined && existing.kind === 'single') {
       fail(`action "${actionId}" mixes single-direction and directional specs`);
     }
-    const draft: MultiDirectionDraft = existing ?? { kind: 'multi', dualCard: parsed.dualCard, directions: new Map() };
+    const draft: MultiDirectionDraft = existing ?? { kind: 'multi', cardCount: parsed.cardCount, directions: new Map() };
     if (draft.directions.has(direction)) {
       fail(`duplicate action spec for action "${actionId}" direction "${direction}"`);
     }
-    if (draft.dualCard !== parsed.dualCard) {
-      fail(`action "${actionId}" mixes single-card and dual-card specs`);
+    if (draft.cardCount !== parsed.cardCount) {
+      if ((draft.cardCount === 1 && parsed.cardCount === 2) || (draft.cardCount === 2 && parsed.cardCount === 1)) {
+        fail(`action "${actionId}" mixes single-card and dual-card specs`);
+      }
+      fail(`action "${actionId}" mixes ${draft.cardCount}-card and ${parsed.cardCount}-card specs`);
     }
     draft.directions.set(direction, parsed.paths);
     if (existing === undefined) drafts.set(actionId, draft);
@@ -337,7 +358,7 @@ export function parseRigPackSpecs(
     const directions: Record<string, RawActionDirectionInput> = {};
     for (const direction of canonical) {
       const paths = draft.directions.get(direction)!;
-      directions[direction] = draft.dualCard
+      directions[direction] = draft.cardCount > 1
         ? { baseRawPaths: [...paths] }
         : { baseRawPath: paths[0] };
     }
@@ -346,7 +367,7 @@ export function parseRigPackSpecs(
   return actions;
 }
 
-function buildPackOutfit(id: string, label: string, actions: readonly RawActionInput[]): RawOutfitInput {
+function buildPackOutfit(id: string, label: string, actions: readonly RawActionInput[], profileId: string): RawOutfitInput {
   const rawPaths: Record<string, string> = {};
   const directionRawPaths: Record<string, Record<string, string | readonly string[]>> = {};
 
@@ -374,7 +395,7 @@ function buildPackOutfit(id: string, label: string, actions: readonly RawActionI
     id,
     label,
     composition: 'complete',
-    paletteColors: 24,
+    paletteColors: maxPaletteColorsForProfile(profileId),
     ...(Object.keys(rawPaths).length === 0 ? {} : { rawPaths }),
     ...(Object.keys(directionRawPaths).length === 0 ? {} : { directionRawPaths }),
   };
@@ -388,7 +409,7 @@ interface PackOutfitPlan {
 
 const RESERVED_OUTFIT_IDS: Record<string, boolean> = { ['__proto__']: true, constructor: true, prototype: true };
 
-function buildPackOutfits(options: RigPackOptions): PackOutfitPlan {
+function buildPackOutfits(options: RigPackOptions, profileId: string): PackOutfitPlan {
   if (options.outfitId !== undefined && (typeof options.outfitId !== 'string' || options.outfitId.length === 0)) {
     fail('outfit id must be a non-empty string');
   }
@@ -402,7 +423,7 @@ function buildPackOutfits(options: RigPackOptions): PackOutfitPlan {
     if (options.outfitId === undefined && options.outfitLabel === undefined) return { outfits: [] };
     const id = options.outfitId ?? 'outfit';
     const label = options.outfitLabel ?? id;
-    return { outfits: [buildPackOutfit(id, label, options.actions)], targetId: id };
+    return { outfits: [buildPackOutfit(id, label, options.actions, profileId)], targetId: id };
   }
 
   const baseOutfits = options.base.outfits;
@@ -428,7 +449,7 @@ function buildPackOutfits(options: RigPackOptions): PackOutfitPlan {
     }
   }
   const label = options.outfitLabel ?? existing?.label ?? targetId;
-  const built = buildPackOutfit(targetId, label, options.actions);
+  const built = buildPackOutfit(targetId, label, options.actions, profileId);
   return { outfits: [existing === undefined ? built : { ...existing, ...built }], targetId };
 }
 
@@ -618,7 +639,7 @@ export async function buildRigPack(
   if (!Array.isArray(options.actions) || options.actions.length === 0) {
     fail('at least one action is required');
   }
-  const plan = buildPackOutfits(options);
+  const plan = buildPackOutfits(options, profile.id);
   const compileDefaultOutfit = options.base === undefined
     ? plan.outfits[0]?.id
     : options.base.defaultOutfit ?? Object.keys(options.base.outfits)[0] ?? plan.outfits[0]?.id;

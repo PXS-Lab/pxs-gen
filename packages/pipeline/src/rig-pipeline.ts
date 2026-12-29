@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { decodeRigIndices, encodeRigIndices, type ActionTaxonomySpec, type WeaponClass } from '@pxs-gen/runtime';
 
 import { decodePng } from './png.ts';
-import { ARCH_GRID_2X4, extractNb3, hasTransparentBackground, removeMagentaAndDefringe, sampleVirtualGrid, sampleVirtualGridRgba, type Archetype, type ExtractTelemetry } from './extract.ts';
+import { ARCH_GRID_2X4, extractNb3, FLOATING_FOOT_TOLERANCE_PX, hasTransparentBackground, removeMagentaAndDefringe, sampleVirtualGrid, sampleVirtualGridRgba, type Archetype, type ExtractTelemetry } from './extract.ts';
 import { renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec, type FrameSockets, type SocketPose } from './ik-emitter.ts';
 import {
   buildPaletteLuts,
@@ -30,7 +30,7 @@ import {
 } from './indexed-palette.ts';
 import { resizeNearest, mirrorRgbaX, type GearSprite, type HairLayerSprite, type MountKind, type RgbaSprite, type RigLayerKey } from './rig-compositor.ts';
 import { closeFullHeadSeam, occludeFullHeadBase } from './full-head-outfit.ts';
-import { getRigProfile, PROFILE_ARCHETYPE, SOCKET_IDS, type ActionWeaponSocket, type BundleSlotSchema, type EquipmentSlotId, type HairOcclusionMode, type HeadHairSplit, type RigProfile, type RigProfileId, type SocketId, type WeaponGrip } from './rig-profile.ts';
+import { getRigProfile, maxPaletteColorsForProfile, PROFILE_ARCHETYPE, SOCKET_IDS, type ActionWeaponSocket, type BundleSlotSchema, type EquipmentSlotId, type HairOcclusionMode, type HeadHairSplit, type RigProfile, type RigProfileId, type SocketId, type WeaponGrip } from './rig-profile.ts';
 import type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite } from './rig-types.ts';
 import type { SlotOverrides } from './rig-slots.ts';
 
@@ -265,7 +265,7 @@ export interface RawOutfitInput {
   directionRawPaths?: Record<string, Record<string, string | readonly string[]>>;
   /** Outfit composition mode; defaults to 'layered'. */
   composition?: 'complete' | 'layered';
-  /** Target palette size for this outfit; must be an integer in [8, 24] (values outside the range are rejected). Defaults to 24 for 'complete', 16 for 'layered'. */
+  /** Target palette size for this outfit; must be an integer in [8, 24] (or [8, 48] for heroic_256*). Defaults to profile max for 'complete', 16 for 'layered'. */
   paletteColors?: number;
   /** Outfit coverage; defaults to 'body'. */
   coverage?: 'body' | 'full_head';
@@ -1219,11 +1219,18 @@ interface ActionRuntime {
   telemetry: RigTelemetry['extraction'][string];
 }
 
-/** Extracts one raw card per path and sequentially stitches 1x4 card strips into one strip. */
+function stitchedFloatingFootAlert(footYs: Array<number | null>): boolean {
+  if (footYs.some((v) => v === null)) return true;
+  const ys = footYs as number[];
+  const tol = -FLOATING_FOOT_TOLERANCE_PX;
+  return ys.length === 8 ? ys[4]! - ys[3]! < tol || ys[0]! - ys[7]! < tol : ys.length === 4 ? ys[0]! - ys[3]! < tol : false;
+}
+
+/** Extracts one raw card per path and sequentially stitches card strips (1x2 / 1x4) into one strip. */
 async function extractAndStitchCards(
   paths: readonly string[],
   cell: number,
-  options: { archetype: Archetype; layout: '1x4'; autoPitch: boolean; preserveAirLift?: boolean },
+  options: { archetype: Archetype; layout: '1x2' | '1x4' | 'auto'; autoPitch: boolean; preserveAirLift?: boolean },
   label: string,
 ): Promise<{ strip: RgbaSprite; telemetry: ExtractTelemetry }> {
   if (paths.length === 0) throw new Error(`${label} is missing raw sheet path`);
@@ -1258,17 +1265,18 @@ async function extractAndStitchCards(
     const total = cards.reduce((sum, card) => sum + card.telemetry[key], 0);
     return Math.round((total / cards.length) * 100) / 100;
   };
+  const stitchedFrames = cards.flatMap((card, cardIndex) =>
+    card.telemetry.frames.map((frame, index) => ({ ...frame, frame: cardIndex * frames + index + 1 })));
   return {
     strip: { width, height: cell, rgba },
     telemetry: {
       ...cards[0]!.telemetry,
       leak_pct: meanScore('leak_pct'),
       var_score: meanScore('var_score'),
-      floatingFootAlert: cards.some((card) => card.telemetry.floatingFootAlert),
+      floatingFootAlert: cards.some((card) => card.telemetry.floatingFootAlert) || stitchedFloatingFootAlert(stitchedFrames.map((f) => f.footY ?? null)),
       backgroundMode: cards.every((card) => card.telemetry.backgroundMode === 'alpha') ? 'alpha' : 'magenta',
       lowPitchAlert: cards.some((card) => card.telemetry.lowPitchAlert),
-      frames: cards.flatMap((card, cardIndex) =>
-        card.telemetry.frames.map((frame, index) => ({ ...frame, frame: cardIndex * frames + index + 1 }))),
+      frames: stitchedFrames,
     },
   };
 }
@@ -1303,9 +1311,10 @@ async function extractOutfitRawStrip(
     throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.key}`);
   }
   const layout = entry.multiDir || isQuad ? profile.virtualGrid.layout : '1x4';
+  const isMultiCardLayout = layout === '1x4' || layout === '1x2';
   const useAutoLayout = entry.multiDir && layout === '1x4' && !Array.isArray(rawPathValue) && archetype in ARCH_GRID_2X4;
-  const extractedStrip = entry.multiDir && layout === '1x4' && Array.isArray(rawPathValue)
-    ? (await extractAndStitchCards(rawPathValue, cell, { archetype, layout: '1x4', autoPitch, preserveAirLift: entry.preserveAirLift }, `outfit ${outfit.id} action ${entry.key}`)).strip
+  const extractedStrip = entry.multiDir && isMultiCardLayout && Array.isArray(rawPathValue)
+    ? (await extractAndStitchCards(rawPathValue, cell, { archetype, layout: archetype === 'heroic_256' ? 'auto' : '1x4', autoPitch, preserveAirLift: entry.preserveAirLift }, `outfit ${outfit.id} action ${entry.key}`)).strip
     : extractNb3(decodePng(await readFile(rawPathValue as string), { maxDimension: 8192 }), { archetype, layout: useAutoLayout ? 'auto' : layout, autoPitch, preserveAirLift: entry.preserveAirLift }).strip;
   if (extractedStrip.width !== entry.baseStrip.width || extractedStrip.height !== cell) {
     const rawLabel = Array.isArray(rawPathValue) ? rawPathValue.join(', ') : rawPathValue;
@@ -1343,8 +1352,9 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   ) {
     throw new Error(`baseComposition must be "complete" or "layered" (got ${String(input.baseComposition)})`);
   }
+  const maxPaletteColors = maxPaletteColorsForProfile(profile.id);
   const omitHairLayers = input.omitHairLayers ?? (input.baseComposition === 'complete');
-  const basePaletteColors = input.baseComposition === 'complete' ? 24 : 16;
+  const basePaletteColors = input.baseComposition === 'complete' ? maxPaletteColors : 16;
   const outfitsInput = input.outfits ?? [];
   const seenOutfitIds = new Set<string>();
   for (const outfit of outfitsInput) {
@@ -1366,10 +1376,10 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         || !Number.isFinite(outfit.paletteColors)
         || !Number.isInteger(outfit.paletteColors)
         || outfit.paletteColors < 8
-        || outfit.paletteColors > 24
+        || outfit.paletteColors > maxPaletteColors
       )
     ) {
-      throw new Error(`outfit "${outfit.id}" paletteColors must be an integer between 8 and 24 (got ${String(outfit.paletteColors)})`);
+      throw new Error(`outfit "${outfit.id}" paletteColors must be an integer between 8 and ${maxPaletteColors} (got ${String(outfit.paletteColors)})`);
     }
   }
   if (input.socketReferenceOutfitId !== undefined) {
@@ -1431,24 +1441,27 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       ?? (action.id.startsWith('attack') || action.id.startsWith('cast') ? 'hand_R' : 'weapon_float');
     const taxonomy = firstKeyframes?.taxonomy;
     const layout = isMulti || isQuad ? profile.virtualGrid.layout : '1x4';
+    const isMultiCardLayout = layout === '1x4' || layout === '1x2';
     const firstBaseRawPaths = directionInputs[0]?.baseRawPaths;
     let expectedFrameCount: number | undefined = isMulti
       ? layout === '1x4' && firstBaseRawPaths !== undefined
         ? firstBaseRawPaths.length * 4
-        : layout === '2x4'
-          ? 8
-          : (firstBaseRawPaths === undefined && archetype in ARCH_GRID_2X4 ? undefined : 4)
+        : layout === '1x2' && firstBaseRawPaths !== undefined
+          ? undefined
+          : layout === '2x4'
+            ? 8
+            : (firstBaseRawPaths === undefined && archetype in ARCH_GRID_2X4 ? undefined : 4)
       : isQuad ? 8 : directionInputs[0]!.keyframes!.frames.length;
 
     for (const directionInput of directionInputs) {
       const keyframes = directionInput.keyframes;
       const preserveAirLift = action.preserveAirLift ?? keyframes?.preserveAirLift;
-      const extractOptions = { archetype, layout: layout as '1x4' | '2x4', autoPitch, preserveAirLift };
+      const extractOptions = { archetype, layout: layout as '1x2' | '1x4' | '2x4', autoPitch, preserveAirLift };
       const basePathLabel = `base strip ${action.id}${directionInput.direction === undefined ? '' : ` direction ${directionInput.direction}`}`;
       let baseStrip: RgbaSprite;
       let extractedBase: ExtractTelemetry;
-      if (isMulti && layout === '1x4' && directionInput.baseRawPaths !== undefined) {
-        const stitched = await extractAndStitchCards(directionInput.baseRawPaths, cell, { ...extractOptions, layout: '1x4' }, basePathLabel);
+      if (isMulti && isMultiCardLayout && directionInput.baseRawPaths !== undefined) {
+        const stitched = await extractAndStitchCards(directionInput.baseRawPaths, cell, { ...extractOptions, layout: archetype === 'heroic_256' ? 'auto' : '1x4' }, basePathLabel);
         baseStrip = stitched.strip;
         extractedBase = stitched.telemetry;
         const stitchedFrameCount = baseStrip.width / cell;
@@ -1500,8 +1513,8 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       } else {
         const hairStripLabel = `hair strip ${action.id}${directionInput.direction === undefined ? '' : ` direction ${directionInput.direction}`}`;
         let extractedHair: RgbaSprite;
-        if (isMulti && layout === '1x4' && directionInput.rawPaths !== undefined) {
-          const stitched = await extractAndStitchCards(directionInput.rawPaths, cell, { ...extractOptions, layout: '1x4' }, hairStripLabel);
+        if (isMulti && isMultiCardLayout && directionInput.rawPaths !== undefined) {
+          const stitched = await extractAndStitchCards(directionInput.rawPaths, cell, { ...extractOptions, layout: archetype === 'heroic_256' ? 'auto' : '1x4' }, hairStripLabel);
           extractedHair = stitched.strip;
         } else {
           const hairRawPath = directionInput.rawPath;
@@ -1826,7 +1839,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       cursor += entry.baseStrip.width;
     }
     const quantizedOutfit = quantizeToIndexed(combinedOutfit, totalBaseWidth, cell, {
-      colors: outfit.paletteColors ?? (isComplete ? 24 : 16),
+      colors: outfit.paletteColors ?? (isComplete ? maxPaletteColors : 16),
       iterations: 6,
       partIdMask: { ids: combinedOutfitPrior, width: totalBaseWidth, height: cell },
     });

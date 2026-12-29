@@ -34,6 +34,8 @@ const PROFILE_IDS = [
   'chibi_32_iso8',
   'heroic_128',
   'heroic_128_iso8',
+  'heroic_256',
+  'heroic_256_iso8',
   'quad_pet_64',
 ] as const;
 
@@ -263,7 +265,7 @@ function meanOpaqueColor(rgba: Uint8Array, width: number, cell: number, frame: n
   return { count, rgb: [sumR / Math.max(1, count), sumG / Math.max(1, count), sumB / Math.max(1, count)] };
 }
 
-test('RIG_PROFILES registers exactly 10 profiles with resolvable canonical and mirrored directions', async () => {
+test('RIG_PROFILES registers exactly 12 profiles with resolvable canonical and mirrored directions', async () => {
   const ws = await workspaceModule();
   const profiles = ws.RIG_PROFILES as Record<string, RigProfile> | undefined;
   assert.ok(profiles, 'RIG_PROFILES must be exported');
@@ -435,6 +437,7 @@ test('new Wave 9A profile constants match handoff constants and alias map', asyn
     studio_64_iso8: 'studio_64',
     chibi_32_iso8: 'chibi_32',
     heroic_128_iso8: 'heroic_128',
+    heroic_256_iso8: 'heroic_256',
     quad_pet_64: 'quad_pet_64',
   });
 });
