@@ -152,7 +152,7 @@ export function resolveActiveVfx(
       layer: ref.layer,
       offset: ref.offset ?? { x: 0, y: 0 },
       ...(ref.anchor === undefined ? {} : { anchor: ref.anchor }),
-      mirrored: direction === 'L' || direction === 'W',
+      mirrored: direction === 'L' || direction === 'W' || direction === 'SW' || direction === 'NW',
     });
   }
   return resolved;

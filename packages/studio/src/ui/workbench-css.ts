@@ -121,4 +121,5 @@ export const WORKBENCH_CSS = [
   '.wb-pc[data-on=true] .wb-pb{color:var(--accent);border-color:var(--accent-ring)}',
   '@media(max-width:1080px){.wb-p{bottom:82px;left:12px;right:auto}}',
   '#stage[data-play=true] .pxs-ground-line{left:-45vw;right:-45vw}',
+  '#stage[data-play=true][data-play-2d=true] .pxs-ground-line{opacity:0}',
 ].join('\n');

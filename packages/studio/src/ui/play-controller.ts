@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { directionKeys } from './player.ts';
 import type { RigBundle, RigPlayer } from './player.ts';
 
 export interface PlayControllerOptions {
@@ -64,6 +65,8 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
   let enabled = false, raf = 0, lastTs = 0, facing: 1 | -1 = 1;
   let px = 0, py = 0, ay = 0, avy = 0, spMs = 0, skMs = 0, skDir: 1 | -1 = 1;
   let rlMs = 0, rlDir: 1 | -1 = 1, atkMs = 0, cIdx = 0, cRst = 0, lastAct: string | null = null;
+  let fx = 1, fy = 0, rlFx = 1, rlFy = 0, skFx = 1, skFy = 0;
+  let lastAxis: 'x' | 'y' = 'x', diagDir: string | null = null, diagGraceMs = 0, walkStandPaused = false;
   let hud: HTMLElement | null = null, togBtn: HTMLButtonElement | null = null, row: HTMLElement | null = null;
   let chips: Array<[HTMLButtonElement, string]> = [];
   const down = new Set<string>();
@@ -74,18 +77,31 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
   const dn = (k: string) => down.has(k);
   const acts = () => gr()?.actions;
   const has = (id: string) => { const a = acts(); return Boolean(a && own(a, id)); };
-  const dirs = () => Object.keys((Object.values(acts() || {})[0] as { directions?: object } | undefined)?.directions || {});
-  const multi = () => dirs().length >= 4;
+  const dirs = () => {
+    const p = gp();
+    if (p && typeof p.directions === 'function') return p.directions();
+    const a = acts();
+    const cur = p && p.actionName && a ? a[p.actionName] : undefined;
+    return directionKeys(cur || Object.values(a || {})[0]);
+  };
+  const isTopDown = () => {
+    const a = acts();
+    if (!a) return false;
+    const is2d = (ds: string[]) => (ds.includes('N') || ds.includes('S')) && (ds.includes('E') || ds.includes('W'));
+    if (own(a, W) && is2d(directionKeys(a[W]))) return true;
+    return Object.values(a).some((act) => is2d(directionKeys(act)));
+  };
   const attr = (el: Element, k: string, v: unknown) => el.setAttribute(k, String(v));
   const ap = (p: Node, c: Node) => p.appendChild(c);
   const onEv = (t: EventTarget | null | undefined, ev: string, fn: (e: Event) => void) => t?.addEventListener?.(ev, fn);
   const reqRaf = (fn: FrameRequestCallback) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : 0);
   const syncTx = () => { if (rigWrap) rigWrap.style.transform = enabled ? `translate3d(${Math.round(px)}px,${Math.round(py + ay)}px,0)` : ''; };
-  const face = (d: 1 | -1) => { facing = d; const p = gp(); if (p && !multi() && p.flipped !== (d < 0)) p.setFlip(d < 0); };
+  const face = (d: 1 | -1) => { facing = d; const p = gp(); if (p && !isTopDown() && p.flipped !== (d < 0)) p.setFlip(d < 0); };
 
   function setAct(id: string | null, rst = false): void {
     const p = gp();
     if (!p || !id || !has(id)) return;
+    walkStandPaused = false;
     if (p.actionName !== id || rst) { p.selectAction(id); if (!p.playing) p.play(); lastAct = id; opts.onSyncActionUi(); }
     else if (!p.playing) p.play();
   }
@@ -102,7 +118,7 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
   }
 
   function jump(): void {
-    if (rlMs > 0 || ay < -1 || (!has(J) && !has(F))) return;
+    if (isTopDown() || rlMs > 0 || ay < -1 || (!has(J) && !has(F))) return;
     avy = -340; ay = -1; atkMs = skMs = 0;
     setAct(has(J) ? J : F, true);
   }
@@ -110,12 +126,14 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
   function roll(): void {
     if (!acts() || rlMs > 0) return;
     if (!has(R)) return jump();
-    rlMs = actMs(gr(), R, 360); rlDir = facing; atkMs = skMs = spMs = 0;
+    const td = isTopDown();
+    rlMs = actMs(gr(), R, 360); rlDir = facing; rlFx = td ? fx : facing; rlFy = td ? fy : 0; atkMs = skMs = spMs = 0;
     setAct(R, true);
   }
 
   function resetPosition(): void {
     px = py = ay = avy = spMs = skMs = rlMs = atkMs = 0;
+    diagGraceMs = 0; diagDir = null; walkStandPaused = false;
     syncTx();
     if (enabled && has(I)) setAct(I, true);
   }
@@ -132,29 +150,68 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
     lastTs = ts;
     const p = gp(), rig = gr(), a = rig?.actions;
     if (p && a) {
+      const td = isTopDown();
       cRst = dec(cRst);
-      const mx = +dn('d') - +dn('a'), my = multi() ? +dn('s') - +dn('w') : 0;
+      const mx = +dn('d') - +dn('a'), my = td ? +dn('s') - +dn('w') : 0;
       const mv = mx !== 0 || my !== 0, gd = dn('c'), grd = ay >= -0.5, gOk = has(G);
-      if (rlMs > 0) { rlMs = dec(rlMs); px += rlDir * 290 * dt; }
+      if (rlMs > 0) { rlMs = dec(rlMs); px += rlFx * 290 * dt; py += rlFy * 290 * dt; }
       else if (atkMs > 0) { atkMs = dec(atkMs); if (gd && gOk) { atkMs = 0; setAct(G); } }
       else if (gd && gOk && grd) { spMs = skMs = 0; setAct(G); }
       else {
         if (mx) face(mx > 0 ? 1 : -1);
-        if (multi() && mv) {
-          const ds = dirs(), w = COMPASS[(Math.round(Math.atan2(my, mx) * 4 / Math.PI) + 8) & 7]!;
-          const cr = Math.abs(mx) >= Math.abs(my) ? (mx > 0 ? 'E' : 'W') : (my > 0 ? 'S' : 'N');
-          const nd = ds.includes(w) ? w : ds.includes(cr) ? cr : 0;
-          if (nd && p.directionKey !== nd) p.selectDirection(nd);
+        if (mv) {
+          const l = mx && my ? Math.SQRT2 : 1;
+          fx = mx / l; fy = td ? my / l : 0;
+        } else {
+          diagGraceMs = 0; diagDir = null;
+        }
+        if (td && mv) {
+          const ds = dirs();
+          const hasDiag = ds.includes('SE') || ds.includes('SW') || ds.includes('NE') || ds.includes('NW');
+          let nd: string | null = null;
+          if (mx !== 0 && my !== 0) {
+            if (hasDiag) {
+              const w = COMPASS[(Math.round(Math.atan2(my, mx) * 4 / Math.PI) + 8) & 7]!;
+              if (ds.includes(w)) { nd = w; diagDir = w; diagGraceMs = 65; }
+            } else {
+              const prim = lastAxis === 'y' ? (my > 0 ? 'S' : 'N') : (mx > 0 ? 'E' : 'W');
+              const alt = lastAxis === 'y' ? (mx > 0 ? 'E' : 'W') : (my > 0 ? 'S' : 'N');
+              nd = ds.includes(prim) ? prim : (ds.includes(alt) ? alt : null);
+            }
+          } else {
+            const cardinal = mx !== 0 ? (mx > 0 ? 'E' : 'W') : (my > 0 ? 'S' : 'N');
+            if (hasDiag && diagGraceMs > 0 && diagDir && diagDir.includes(cardinal) && ds.includes(diagDir)) {
+              diagGraceMs = dec(diagGraceMs);
+              nd = diagDir;
+            } else {
+              diagGraceMs = 0;
+              diagDir = null;
+              nd = ds.includes(cardinal) ? cardinal : null;
+            }
+          }
+          if (nd && p.directionKey !== nd) {
+            p.selectDirection(nd, { preserveElapsed: true });
+            opts.onSyncActionUi();
+          }
         }
         const sp = dn('h') && mv && has(RN) && grd;
-        if (sp) { spMs += dtMs; skMs = 0; skDir = facing; }
-        else { if (spMs >= 260 && grd && has(SK)) skMs = actMs(rig, SK, 280); spMs = 0; }
-        if (skMs > 0) { skMs = dec(skMs); px += skDir * 110 * dt; if (grd) setAct(SK); }
+        if (sp) { spMs += dtMs; skMs = 0; skDir = facing; skFx = td ? fx : facing; skFy = td ? fy : 0; }
+        else {
+          if (spMs >= 260 && grd && has(SK)) { skMs = actMs(rig, SK, 280); skFx = td ? fx : skDir; skFy = td ? fy : 0; }
+          spMs = 0;
+        }
+        if (skMs > 0) { skMs = dec(skMs); px += skFx * 110 * dt; py += skFy * 110 * dt; if (grd) setAct(SK); }
         else if (mv) {
-          const l = mx && my ? 1.4142 : 1, v = sp ? 245 : 140;
+          const l = mx && my ? Math.SQRT2 : 1, v = sp ? 245 : 140;
           px += (mx / l) * v * dt; py += (my / l) * v * dt;
           if (grd) setAct(sp ? RN : has(W) ? W : I);
-        } else if (grd) setAct(has(I) ? I : lastAct || Object.keys(a)[0] || null);
+        } else if (grd) {
+          if (has(I)) setAct(I);
+          else if (has(W)) {
+            if (p.actionName !== W) { p.selectAction(W); lastAct = W; opts.onSyncActionUi(); }
+            if (!walkStandPaused) { walkStandPaused = true; p.seekFrame?.(0); opts.onSyncActionUi(); }
+          } else setAct(lastAct || Object.keys(a)[0] || null);
+        }
       }
       if (ay < 0 || avy < 0) {
         avy += 1180 * dt; ay += avy * dt;
@@ -162,7 +219,7 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
         else if (rlMs <= 0 && atkMs <= 0) setAct(avy < 0 && has(J) ? J : has(F) ? F : null);
       }
       px = clamp(px, stage ? Math.max(120, (stage.clientWidth - 120) >> 1) : 240);
-      py = clamp(py, multi() && stage ? Math.max(60, (stage.clientHeight - 160) >> 1) : 0);
+      py = clamp(py, td && stage ? Math.max(60, (stage.clientHeight - 160) >> 1) : 0);
       syncTx(); syncChips();
     }
     raf = reqRaf(step);
@@ -194,9 +251,10 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
       row = mk('div', 'wb-pk');
       ap(hud, togBtn); ap(hud, row); ap(stage, hud);
     }
-    const a = acts() || {}, L = labels();
+    const a = acts() || {}, L = labels(), td = isTopDown();
     hud.hidden = !Object.keys(a).length;
     attr(stage, 'data-play', enabled);
+    attr(stage, 'data-play-2d', enabled && td);
     if (togBtn) { attr(togBtn, 'aria-pressed', enabled); togBtn.textContent = L[enabled ? 0 : 1] + ' (P)'; }
     if (!row) return;
     row.hidden = !enabled;
@@ -204,11 +262,24 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
     chips = [];
     if (!enabled) return;
 
-    if (has(W) || multi()) addChip('A/D', L[2]!, 'ad', () => { face(facing > 0 ? -1 : 1); setAct(has(W) ? W : I); });
+    if (has(W) || td) {
+      if (td) {
+        addChip('WASD', L[2]!, 'wasd', () => {
+          const p = gp(), ds = dirs();
+          if (!p || !ds.length) return;
+          const idx = ds.indexOf(p.directionKey || '');
+          const next = ds[(idx + 1) % ds.length]!;
+          p.selectDirection(next, { preserveElapsed: true });
+          opts.onSyncActionUi();
+        });
+      } else {
+        addChip('A/D', L[2]!, 'ad', () => { face(facing > 0 ? -1 : 1); setAct(has(W) ? W : I); });
+      }
+    }
     if (has(RN)) addChip('Shift', L[3]!, 'h', () => setAct(RN, true));
     if (getCombo(a).length) addChip('J', L[4]!, 'j', atk);
     if (has(R)) addChip('Space', L[5]!, ' l', roll);
-    if (has(J) && !multi()) addChip('W/K', L[6]!, 'kw', jump);
+    if (has(J) && !td) addChip('W/K', L[6]!, 'kw', jump);
     if (has(G)) addChip('Ctrl', L[7]!, 'c', () => setAct(G, true));
   }
 
@@ -219,7 +290,10 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
     if (enabled) {
       if (!raf) { lastTs = 0; raf = reqRaf(step); }
     } else {
-      stopLoop(); resetPosition();
+      stopLoop();
+      const resumePlay = walkStandPaused;
+      resetPosition();
+      if (resumePlay) { const p = gp(); if (p && !p.playing) p.play(); }
     }
     if (!silent && opts.onToast) opts.onToast(labels()[enabled ? 8 : 9]!);
     rebuildHud();
@@ -257,9 +331,11 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
       ev.preventDefault?.();
       down.add(c);
       if (!ev.repeat) {
+        if (c === 'a' || c === 'd') lastAxis = 'x';
+        else if (c === 'w' || c === 's') lastAxis = 'y';
         if (c === 'j') atk();
         else if (c === ' ' || c === 'l') roll();
-        else if (c === 'k' || (!multi() && c === 'w')) jump();
+        else if (c === 'k' || (!isTopDown() && c === 'w')) jump();
       }
       syncChips();
       return true;

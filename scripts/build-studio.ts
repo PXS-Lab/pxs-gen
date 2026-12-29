@@ -188,7 +188,7 @@ function compactInlineVfxBank(bank: Record<string, unknown>): Record<string, unk
 // Browser IIFEs import exact named exports directly from source modules
 // (never via ./index.ts) so tokens.ts CSS and unused exports never bloat <script>.
 const CORE_UI_EXPORTS: ExportSpec = {
-  './player.ts': ['MAX_ZOOM', 'RigPlayer', 'clampZoom', 'computeViewport'],
+  './player.ts': ['MAX_ZOOM', 'RigPlayer', 'clampZoom', 'computeViewport', 'directionMirrorSource'],
   './i18n.ts': ['actionDisplayName', 'createI18n', 'resolveLocale', 'rigDisplayTitle', 'translate'],
   './stage.ts': ['applyStageToElement', 'computeShoeSoleBaseline', 'createStageModel', 'defaultStageMaterial'],
   './gating.ts': ['buildMotionModel'],

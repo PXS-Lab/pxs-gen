@@ -615,9 +615,12 @@
     els.dirCycle.hidden = !multi;
     if (multi) {
       const cur = player.directionKey || dirs[0];
+      const curAction = state.rig && state.rig.actions && state.actionName ? state.rig.actions[state.actionName] : undefined;
+      const mirrorSrc = UI.directionMirrorSource(curAction, cur);
+      const hint = mirrorSrc ? t('dirMirroredFrom', { dir: mirrorSrc }) : '';
       els.dirCycle.textContent = cur;
-      els.dirCycle.setAttribute('aria-label', t('direction') + ' ' + cur);
-      els.dirCycle.title = t('direction') + ': ' + cur;
+      els.dirCycle.setAttribute('aria-label', hint ? t('direction') + ' ' + cur + ' (' + hint + ')' : t('direction') + ' ' + cur);
+      els.dirCycle.title = hint ? t('direction') + ': ' + cur + ' · ' + hint : t('direction') + ': ' + cur;
     }
   }
 

@@ -17,10 +17,14 @@ import {
   decodeIndices,
   decodeVfxAsset,
   defaultScaleForViewport,
+  directionKeys,
+  directionMirrorSource,
   frameIndexAt,
   MAX_STRIP_PIXELS,
   MAX_VIEWPORT_DIMENSION,
   renderFramePlan,
+  resolveView,
+  RigPlayer,
   vfxRefsForFrame,
 } from '../src/ui/player.ts';
 import type { CanvasFactory, CanvasLike, RigBundle, VfxAsset, VfxBank } from '../src/ui/player.ts';
@@ -2170,6 +2174,7 @@ test('shared player rejects oversized declared frame, strip, and viewport dimens
     () => renderFramePlan({
       actionName: 'idle',
       directionKey: null,
+      directionMirrored: false,
       outfit: '',
       composition: 'layered',
       lut: 'original',
@@ -2533,7 +2538,7 @@ test('capability gating matches Pixel Atelier sample matrix and helm-over-gear s
   const shiba = buildCapabilityGating(loadRig(SHIBA_RIG_PATH));
   assert.deepEqual(shiba.motion, { kind: 'static', visible: true, action: 'walk', label: 'Walk' });
   assert.equal(shiba.compass.hidden, false);
-  assert.deepEqual(shiba.direction.available, ['S', 'SE', 'E', 'NE', 'N']);
+  assert.deepEqual(shiba.direction.available, ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW']);
   assert.equal(shiba.weapon.visible, true);
   assert.equal(shiba.headgear.visible, true);
   assert.equal(shiba.headgear.disabled, false);
@@ -2542,7 +2547,7 @@ test('capability gating matches Pixel Atelier sample matrix and helm-over-gear s
   const pilotRig = loadRig(PILOT_RIG_PATH);
   const pilot = buildCapabilityGating(pilotRig);
   assert.equal(pilot.motion.kind, 'static');
-  assert.deepEqual(pilot.direction.available, ['S', 'E', 'N']);
+  assert.deepEqual(pilot.direction.available, ['S', 'E', 'N', 'W']);
   assert.equal(pilot.weapon.visible, false);
   assert.equal(pilot.vfx.visible, false);
   assert.equal(pilot.headgear.visible, true);
@@ -3249,7 +3254,7 @@ test('studio capability gating shows 0 dead controls on chibi and gates shiba an
     assert.doesNotMatch(pbtn.textContent, /LUT/);
   }
 
-  // Shiba: 1 action static pill, 5/8 compass, no VFX.
+  // Shiba: 1 action static pill, 8/8 compass (5 authored + 3 mirrored), no VFX.
   const shiba = await runStudio({ rig: loadRig(SHIBA_RIG_PATH), hostCapabilities: { message: {} }, hostContext: { displayMode: 'aux_pane' } });
   const se = shiba.elements;
   assert.equal(se.get('action-toggle')!.hidden, true);
@@ -3258,8 +3263,13 @@ test('studio capability gating shows 0 dead controls on chibi and gates shiba an
   assert.equal(se.get('direction-group')!.hidden, false);
   const shibaCells = findAllInTree(se.get('compass')!, (el) => el.tagName === 'BUTTON');
   assert.equal(shibaCells.length, 8);
-  assert.equal(shibaCells.filter((c) => !c.disabled).length, 5);
-  assert.equal(shibaCells.filter((c) => c.disabled).length, 3);
+  assert.equal(shibaCells.filter((c) => !c.disabled).length, 8);
+  assert.equal(shibaCells.filter((c) => c.disabled).length, 0);
+  const shibaWest = shibaCells.find((c) => c.getAttribute('data-dir') === 'W')!;
+  assert.equal(shibaWest.getAttribute('data-mirrored-from'), 'E');
+  assert.match(shibaWest.title, /Mirrored from E/);
+  assert.equal(shibaCells.find((c) => c.getAttribute('data-dir') === 'SW')!.getAttribute('data-mirrored-from'), 'SE');
+  assert.equal(shibaCells.find((c) => c.getAttribute('data-dir') === 'NW')!.getAttribute('data-mirrored-from'), 'NE');
   assert.equal(se.get('vfx-toggle')!.hidden, true, 'shiba hides VFX toggle');
   assert.equal(se.get('weapon-group')!.hidden, false);
   assert.equal(se.get('headgear-group')!.hidden, false);
@@ -3268,16 +3278,20 @@ test('studio capability gating shows 0 dead controls on chibi and gates shiba an
   east.dispatch('click');
   await shiba.flush();
   assert.equal(findAllInTree(se.get('compass')!, (el) => el.getAttribute('data-dir') === 'E')[0]!.getAttribute('aria-pressed'), 'true');
+  shibaWest.dispatch('click');
+  await shiba.flush();
+  assert.equal(findAllInTree(se.get('compass')!, (el) => el.getAttribute('data-dir') === 'W')[0]!.getAttribute('aria-pressed'), 'true');
 
-  // Pilot: static pill, 3/8 compass, no weapon/VFX, full-head outfit suppresses headgear with visible reason.
+  // Pilot: static pill, 4/8 compass (S/E/N + mirrored W), no weapon/VFX, full-head outfit suppresses headgear with visible reason.
   const pilot = await runStudio({ rig: loadRig(PILOT_RIG_PATH), hostCapabilities: { message: {} }, hostContext: { displayMode: 'aux_pane' } });
   const pe = pilot.elements;
   assert.equal(pe.get('action-static')!.hidden, false);
   assert.equal(pe.get('weapon-group')!.hidden, true, 'pilot has no weapon');
   assert.equal(pe.get('vfx-toggle')!.hidden, true, 'pilot hides VFX');
   const pilotCells = findAllInTree(pe.get('compass')!, (el) => el.tagName === 'BUTTON');
-  assert.equal(pilotCells.filter((c) => !c.disabled).length, 3);
-  assert.equal(pilotCells.filter((c) => c.disabled).length, 5);
+  assert.equal(pilotCells.filter((c) => !c.disabled).length, 4);
+  assert.equal(pilotCells.filter((c) => c.disabled).length, 4);
+  assert.equal(pilotCells.find((c) => c.getAttribute('data-dir') === 'W')!.getAttribute('data-mirrored-from'), 'E');
   assert.equal(pe.get('headgear-group')!.hidden, false);
   assert.equal(pe.get('headgear-select')!.disabled, false);
   assert.equal(pe.get('headgear-reason')!.hidden, true);
@@ -3822,27 +3836,32 @@ test('file-viewer capability gating covers chibi, shiba compass, and pilot helm-
   assert.equal(se.get('direction-group')!.hidden, false);
   const shibaCells = findAllInTree(se.get('compass')!, (el) => el.tagName === 'BUTTON');
   assert.equal(shibaCells.length, 8);
-  assert.equal(shibaCells.filter((c) => !c.disabled).length, 5);
-  assert.equal(shibaCells.filter((c) => c.disabled).length, 3);
+  assert.equal(shibaCells.filter((c) => !c.disabled).length, 8);
+  assert.equal(shibaCells.filter((c) => c.disabled).length, 0);
   assert.equal(se.get('vfx-toggle')!.hidden, true);
   assert.equal(se.get('weapon-group')!.hidden, false);
   assert.equal(se.get('headgear-group')!.hidden, false);
   shibaCells.find((c) => c.getAttribute('data-dir') === 'E')!.dispatch('click');
   await shiba.flush();
   assert.match(shiba.elements.get('code-snippet')!.textContent, /direction="E"/);
-  const disabledCell = shibaCells.find((c) => c.disabled)!;
-  const beforeDisabled = shiba.elements.get('code-snippet')!.textContent;
-  disabledCell.dispatch('click');
+  const shibaWest = shibaCells.find((c) => c.getAttribute('data-dir') === 'W')!;
+  assert.equal(shibaWest.getAttribute('data-mirrored-from'), 'E');
+  shibaWest.dispatch('click');
   await shiba.flush();
-  assert.equal(shiba.elements.get('code-snippet')!.textContent, beforeDisabled, 'disabled compass cells do not switch direction');
+  assert.match(shiba.elements.get('code-snippet')!.textContent, /direction="W"/);
 
   const pilot = await runFileViewer({ rig: loadRig(PILOT_RIG_PATH), hostContext: { theme: 'dark', 'com.google.antigravity/resources': { write: true } } });
   const pe = pilot.elements;
   assert.equal(pe.get('weapon-group')!.hidden, true);
   assert.equal(pe.get('vfx-toggle')!.hidden, true);
   const pilotCells = findAllInTree(pe.get('compass')!, (el) => el.tagName === 'BUTTON');
-  assert.equal(pilotCells.filter((c) => !c.disabled).length, 3);
-  assert.equal(pilotCells.filter((c) => c.disabled).length, 5);
+  assert.equal(pilotCells.filter((c) => !c.disabled).length, 4);
+  assert.equal(pilotCells.filter((c) => c.disabled).length, 4);
+  const disabledCell = pilotCells.find((c) => c.disabled)!;
+  const beforeDisabled = pilot.elements.get('code-snippet')!.textContent;
+  disabledCell.dispatch('click');
+  await pilot.flush();
+  assert.equal(pilot.elements.get('code-snippet')!.textContent, beforeDisabled, 'disabled compass cells do not switch direction');
   assert.equal(pe.get('headgear-select')!.disabled, false);
   assert.equal(pe.get('save-outfit')!.hidden, true, 'pilot default outfit starts clean');
 
@@ -6175,4 +6194,308 @@ test('all 5 built UI views expose every referenced UI/PXSStudioUI/PXSPlayer symb
       );
     }
   }
+});
+
+test('direction mirror derivation, authored override precedence, and XOR orthogonality with manual Flip', () => {
+  const studioPilot = loadRig(STUDIO_PILOT_RIG_PATH);
+  const studioIso8 = loadRig(join(REPO_ROOT, 'packages', 'pipeline', 'rigs', 'studio_64_iso8', 'rig.json'));
+  assert.deepEqual(directionKeys(studioPilot.actions!.walk), ['S', 'E', 'N', 'W']);
+  assert.deepEqual(directionKeys(studioIso8.actions!.walk), ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW']);
+  assert.equal(directionMirrorSource(studioPilot.actions!.walk, 'W'), 'E');
+  assert.equal(directionMirrorSource(studioPilot.actions!.walk, 'E'), null);
+  assert.equal(directionMirrorSource(studioIso8.actions!.walk, 'SW'), 'SE');
+  assert.equal(directionMirrorSource(studioIso8.actions!.walk, 'NW'), 'NE');
+
+  const wView = resolveView(studioPilot, 'walk', 'W');
+  assert.ok(wView);
+  assert.equal(wView.directionKey, 'W');
+  assert.equal(wView.mirrored, true);
+  assert.equal(wView.mirrorSource, 'E');
+  const wPlan = buildFramePlan(studioPilot, { actionName: 'walk', directionName: 'W' });
+  assert.equal(wPlan.directionMirrored, true);
+
+  // Explicit authored W overrides mirror derivation.
+  const authored = JSON.parse(JSON.stringify(studioPilot)) as RigBundle;
+  authored.actions!.walk!.directions!.W = JSON.parse(JSON.stringify(authored.actions!.walk!.directions!.E));
+  assert.equal(directionMirrorSource(authored.actions!.walk, 'W'), null);
+  const authoredW = resolveView(authored, 'walk', 'W');
+  assert.equal(authoredW?.mirrored, false);
+  assert.equal(authoredW?.mirrorSource, null);
+
+  // Strip-less authored entries are omitted from directionKeys when unmirrorable.
+  const stripless = {
+    directions: {
+      S: authored.actions!.walk!.directions!.S,
+      W: {},
+    },
+  };
+  assert.deepEqual(directionKeys(stripless), ['S']);
+
+  // RigPlayer XOR orthogonality: directionMirrored !== flipped.
+  const { factory } = createMemoryCanvasFactory();
+  const displayCanvas = new StubElement('canvas');
+  const player = new RigPlayer(displayCanvas as unknown as CanvasLike, { createCanvas: factory });
+  player.setRig(studioIso8, { actionName: 'walk', directionName: 'E' });
+  assert.equal(player.directionMirrored, false);
+  assert.equal(player.flipped, false);
+  assert.equal(player.effectiveFlipped, false);
+
+  displayCanvas.ops.length = 0;
+  player.selectDirection('SW');
+  assert.equal(player.directionKey, 'SW');
+  assert.equal(player.directionMirrored, true);
+  assert.equal(player.flipped, false);
+  assert.equal(player.effectiveFlipped, true);
+  assert.ok(displayCanvas.ops.includes('scale:-1,1'), 'SW draw must flip horizontally via effectiveFlipped');
+
+  // Manual Flip (F) on mirrored SW un-flips output while preserving directionMirrored and flipped independently.
+  displayCanvas.ops.length = 0;
+  player.setFlip(true);
+  assert.equal(player.directionMirrored, true);
+  assert.equal(player.flipped, true);
+  assert.equal(player.effectiveFlipped, false);
+  assert.equal(displayCanvas.ops.includes('scale:-1,1'), false, 'mirrored + manual flip cancels via XOR');
+
+  // Export strip uses effectiveFlipped.
+  const stubFactory: CanvasFactory = (w, h) => {
+    const el = new StubElement('canvas');
+    el.width = w;
+    el.height = h;
+    return el as unknown as CanvasLike;
+  };
+  const exportPlayer = new RigPlayer(displayCanvas as unknown as CanvasLike, { createCanvas: stubFactory });
+  exportPlayer.setRig(studioIso8, { actionName: 'walk', directionName: 'SW' });
+  exportPlayer.setFlip(false);
+  const exported = exportPlayer.exportSpriteStrip(1) as unknown as StubElement;
+  assert.ok(exported.ops.includes('scale:-1,1'), 'exportSpriteStrip mirrors SW when manual flip is false');
+  exportPlayer.setFlip(true);
+  const exportedXor = exportPlayer.exportSpriteStrip(1) as unknown as StubElement;
+  assert.equal(exportedXor.ops.includes('scale:-1,1'), false, 'exportSpriteStrip cancels flip via XOR when manual flip is true');
+
+  // preserveElapsed keeps stride phase across turns and wraps safely.
+  player.setFlip(false);
+  player.seekFrame(2, true);
+  const beforeElapsed = player.elapsed;
+  player.selectDirection('NW', { preserveElapsed: true });
+  assert.equal(player.directionKey, 'NW');
+  assert.equal(player.elapsed, beforeElapsed);
+  assert.equal(player.currentFrameIndex(), 2);
+});
+
+test('Play Mode supports 4-dir topdown4, 8-dir iso8 with diagonal grace, walk-only frame-0 pause, and 1D side-scroller regression', () => {
+  const mkDoc = () => ({
+    createElement(tag: string) {
+      return new StubElement(tag);
+    },
+  }) as unknown as Document;
+
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  let rafId = 1;
+  const rafQueue = new Map<number, FrameRequestCallback>();
+  globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+    const id = rafId++;
+    rafQueue.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id: number) => { rafQueue.delete(id); };
+  const stepRaf = (ts: number) => {
+    const entries = [...rafQueue.entries()];
+    rafQueue.clear();
+    for (const [, cb] of entries) cb(ts);
+  };
+
+  try {
+    // 1. Real 4-dir topdown4 pilot (walk-only, 3 canonical keys S/E/N -> 4 derived with W).
+    const pilotRig = loadRig(STUDIO_PILOT_RIG_PATH);
+    const pilotStage = new StubElement('div');
+    const pilotWrap = new StubElement('div');
+    const { factory } = createMemoryCanvasFactory();
+    const pilotPlayer = new RigPlayer(new StubElement('canvas') as unknown as CanvasLike, { createCanvas: factory });
+    pilotPlayer.setRig(pilotRig, { actionName: 'walk', directionName: 'S' });
+    let pilotSyncCount = 0;
+    const pilotCtrl = createPlayController({
+      doc: mkDoc(),
+      stage: pilotStage as unknown as HTMLElement,
+      rigWrap: pilotWrap as unknown as HTMLElement,
+      getPlayer: () => pilotPlayer,
+      getRig: () => pilotRig,
+      isChinese: () => false,
+      isBlocked: () => false,
+      onSyncActionUi: () => { pilotSyncCount++; },
+    });
+    pilotCtrl.setEnabled(true, true);
+    assert.equal(pilotStage.getAttribute('data-play'), 'true');
+    assert.equal(pilotStage.getAttribute('data-play-2d'), 'true');
+    const pilotHudText = findAllInTree(pilotStage, (el) => el.className === 'wb-pb').map((el) => el.textContent);
+    assert.deepEqual(pilotHudText, ['WASD'], '4-dir topdown shows WASD chip');
+
+    // Press A -> switches to mirrored W, moves left, updates compass callback.
+    let ts = 16;
+    pilotCtrl.handleKeydown({ key: 'a', code: 'KeyA' });
+    stepRaf(ts += 16);
+    stepRaf(ts += 16);
+    assert.equal(pilotPlayer.directionKey, 'W');
+    assert.equal(pilotPlayer.directionMirrored, true);
+    assert.equal(pilotPlayer.flipped, false, '2D play must not mutate manual flip');
+    assert.ok(pilotSyncCount > 0, 'direction change triggers onSyncActionUi to sync compass');
+    assert.match(pilotWrap.style.transform, /translate3d\(-/);
+
+    // Release A -> walk-only rig pauses at frame 0 instead of treadmilling.
+    pilotCtrl.handleKeyup({ key: 'a', code: 'KeyA' });
+    stepRaf(ts += 16);
+    assert.equal(pilotPlayer.playing, false, 'walk-only rig pauses on key release');
+    assert.equal(pilotPlayer.currentFrameIndex(), 0, 'walk-only rig rests at neutral frame 0');
+
+    // Press W -> moves up (negative Y), faces N, does NOT jump.
+    pilotCtrl.handleKeydown({ key: 'w', code: 'KeyW' });
+    stepRaf(ts += 16);
+    stepRaf(ts += 16);
+    assert.equal(pilotPlayer.directionKey, 'N');
+    assert.equal(pilotPlayer.playing, true, 'pressing direction key resumes walk animation');
+    assert.match(pilotWrap.style.transform, /translate3d\([^,]+,-\d+px,0\)/);
+    pilotCtrl.setEnabled(false, true);
+    assert.equal(pilotPlayer.playing, true, 'exiting Play Mode resumes inspect playback');
+    pilotCtrl.stop();
+
+    // 2. Real 8-dir iso8 rig (S/SE/E/NE/N -> 8 derived with NW/W/SW + diagonal grace).
+    const isoRig = loadRig(join(REPO_ROOT, 'packages', 'pipeline', 'rigs', 'studio_64_iso8', 'rig.json'));
+    const isoStage = new StubElement('div');
+    const isoWrap = new StubElement('div');
+    const isoPlayer = new RigPlayer(new StubElement('canvas') as unknown as CanvasLike, { createCanvas: factory });
+    isoPlayer.setRig(isoRig, { actionName: 'walk', directionName: 'S' });
+    const isoCtrl = createPlayController({
+      doc: mkDoc(),
+      stage: isoStage as unknown as HTMLElement,
+      rigWrap: isoWrap as unknown as HTMLElement,
+      getPlayer: () => isoPlayer,
+      getRig: () => isoRig,
+      isChinese: () => false,
+      isBlocked: () => false,
+      onSyncActionUi: () => {},
+    });
+    isoCtrl.setEnabled(true, true);
+    isoPlayer.seekFrame(3, true);
+    isoCtrl.handleKeydown({ key: 'a', code: 'KeyA' });
+    isoCtrl.handleKeydown({ key: 's', code: 'KeyS' });
+    stepRaf(ts += 16);
+    assert.equal(isoPlayer.directionKey, 'SW');
+    assert.equal(isoPlayer.directionMirrored, true);
+    assert.equal(isoPlayer.currentFrameIndex(), 3, 'preserveElapsed retains stride frame across direction turn');
+
+    // Release S while holding A briefly -> diagonal grace window holds SW for ~65ms.
+    isoCtrl.handleKeyup({ key: 's', code: 'KeyS' });
+    stepRaf(ts += 16);
+    assert.equal(isoPlayer.directionKey, 'SW', 'diagonal grace holds SW immediately after releasing S');
+    for (let i = 0; i < 6; i++) stepRaf(ts += 20);
+    assert.equal(isoPlayer.directionKey, 'W', 'after grace expires, transitions cleanly to cardinal W');
+    assert.equal(isoPlayer.directionMirrored, true);
+
+    // Reversing to pure E during diagonal grace immediately clears SW instead of walking backwards.
+    isoCtrl.handleKeydown({ key: 'a', code: 'KeyA' });
+    isoCtrl.handleKeydown({ key: 's', code: 'KeyS' });
+    stepRaf(ts += 16);
+    assert.equal(isoPlayer.directionKey, 'SW');
+    isoCtrl.handleKeyup({ key: 'a', code: 'KeyA' });
+    isoCtrl.handleKeyup({ key: 's', code: 'KeyS' });
+    isoCtrl.handleKeydown({ key: 'd', code: 'KeyD' });
+    stepRaf(ts += 16);
+    assert.equal(isoPlayer.directionKey, 'E', 'reversal immediately breaks diagonal grace');
+
+    // K must not trigger jump on a 2D rig even when a jump action exists.
+    const isoWithJump = JSON.parse(JSON.stringify(isoRig)) as RigBundle;
+    isoWithJump.actions!.jump = JSON.parse(JSON.stringify(isoRig.actions!.walk));
+    const jumpPlayer = new RigPlayer(new StubElement('canvas') as unknown as CanvasLike, { createCanvas: factory });
+    jumpPlayer.setRig(isoWithJump, { actionName: 'walk', directionName: 'S' });
+    const jumpCtrl = createPlayController({
+      doc: mkDoc(),
+      stage: new StubElement('div') as unknown as HTMLElement,
+      rigWrap: new StubElement('div') as unknown as HTMLElement,
+      getPlayer: () => jumpPlayer,
+      getRig: () => isoWithJump,
+      isChinese: () => false,
+      isBlocked: () => false,
+      onSyncActionUi: () => {},
+    });
+    jumpCtrl.setEnabled(true, true);
+    jumpCtrl.handleKeydown({ key: 'k', code: 'KeyK' });
+    stepRaf(ts += 16);
+    assert.equal(jumpPlayer.actionName, 'walk', 'K does not jump on 2D top-down/iso8 rig');
+    jumpCtrl.stop();
+    isoCtrl.stop();
+
+    // 3. 1D side-scroller regression (side_chibi_64_mvp stays 1D A/D).
+    const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
+    const sideStage = new StubElement('div');
+    const sideWrap = new StubElement('div');
+    const sidePlayer = new RigPlayer(new StubElement('canvas') as unknown as CanvasLike, { createCanvas: factory });
+    sidePlayer.setRig(sideRig, { actionName: 'idle' });
+    const sideCtrl = createPlayController({
+      doc: mkDoc(),
+      stage: sideStage as unknown as HTMLElement,
+      rigWrap: sideWrap as unknown as HTMLElement,
+      getPlayer: () => sidePlayer,
+      getRig: () => sideRig,
+      isChinese: () => false,
+      isBlocked: () => false,
+      onSyncActionUi: () => {},
+    });
+    sideCtrl.setEnabled(true, true);
+    assert.equal(sideStage.getAttribute('data-play-2d'), 'false');
+    const sideHudText = findAllInTree(sideStage, (el) => el.className === 'wb-pb').map((el) => el.textContent);
+    assert.equal(sideHudText[0], 'A/D', '1D side-scroller retains A/D chip');
+    sideCtrl.handleKeydown({ key: 'w', code: 'KeyW' });
+    stepRaf(ts += 16);
+    assert.equal(sidePlayer.actionName, 'jump', 'W still jumps in 1D side-scroller');
+    sideCtrl.stop();
+  } finally {
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+  }
+});
+
+test('Global Hub shows workspace project rigs from tool-result, filters builtin duplicates, and launches Workbench with Play Mode', async () => {
+  const pilotRig = loadRig(STUDIO_PILOT_RIG_PATH);
+  const harness = await runStudio({
+    rig: pilotRig,
+    innerWidth: 1200,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'global', theme: 'dark', locale: 'en-US' },
+    workspaceRigs: [],
+    builtinRigs: [{ id: 'studio_64_pilot', label: 'Studio 64 Pilot', default: true }],
+  });
+  await harness.flush();
+  const { elements } = harness;
+  assert.equal(elements.get('hub-workspace-section')!.hidden, true, 'workspace section hidden when empty');
+  assert.equal(requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_list_rigs').length, 0, 'global startup never calls pxs_list_rigs');
+
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: {
+      structuredContent: {
+        builtinRigs: [{ id: 'studio_64_pilot', label: 'Studio 64 Pilot', default: true }],
+        workspaceRigs: [
+          { id: 'silver_idol', path: '.pxs-gen/silver_idol/rig.json', schemaVersion: 'pxs-rig-character/1', bytes: 1024 },
+          { id: 'studio_64_pilot', path: 'packages/pipeline/rigs/studio_64_pilot/rig.json', schemaVersion: 'pxs-rig-character/1', bytes: 1024 },
+        ],
+      },
+    },
+  });
+  await harness.flush();
+  assert.equal(elements.get('hub-workspace-section')!.hidden, false, 'workspace section visible when project rigs exist');
+  const cards = elements.get('hub-workspace-grid')!.children;
+  assert.equal(cards.length, 1, 'filters out packages/pipeline/rigs/* builtin duplicate');
+  assert.equal(cards[0]!.getAttribute('data-workspace-path'), '.pxs-gen/silver_idol/rig.json');
+
+  cards[0]!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane');
+  assert.equal(elements.get('back-to-hub')!.hidden, false);
+  assert.equal(elements.get('stage')!.getAttribute('data-play'), 'true');
+  assert.equal(elements.get('stage')!.getAttribute('data-play-2d'), 'true');
+  assert.ok(
+    requestParams(harness, 'tools/call').some((p) => p.name === 'pxs_read_rig' && asRecord(p.arguments).path === '.pxs-gen/silver_idol/rig.json'),
+    'opening workspace card loads fresh rig bundle by workspace path',
+  );
 });

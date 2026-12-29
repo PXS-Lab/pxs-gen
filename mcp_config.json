@@ -2,7 +2,10 @@
   "mcpServers": {
     "studio": {
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs"]
+      "args": ["${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs"],
+      "env": {
+        "PXS_PLUGIN_DATA": "${PLUGIN_DATA}"
+      }
     }
   }
 }

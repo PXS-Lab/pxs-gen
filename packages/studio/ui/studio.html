@@ -273,6 +273,7 @@
   </div>
 
   <section id="hub" class="hub-view" hidden>
+    <div id="hub-workspace-section" class="hub-sec" hidden><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-workspace-title"></h2><span id="hub-workspace-desc" class="hub-sec-desc"></span></div></div><div id="hub-workspace-grid" class="hub-tmpl-grid"></div></div>
     <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-pipelines-title"></h2><span id="hub-pipelines-desc" class="hub-sec-desc"></span></div></div><div id="hub-pipelines-grid" class="hub-pipelines-grid"></div></div>
     <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-modular-title"></h2><span id="hub-modular-desc" class="hub-sec-desc"></span></div></div><div id="hub-modular-grid" class="hub-modular-grid"></div></div>
     <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-tmpl-title"></h2><span id="hub-tmpl-desc" class="hub-sec-desc"></span></div></div><div id="hub-tmpl-grid" class="hub-tmpl-grid"></div></div>
@@ -360,6 +361,7 @@
   const codePath = $('code-path'), codeSnippet = $('code-snippet'), codeCopy = $('code-copy'), codeStatus = $('code-status');
   const codeTabs = { html: $('code-tab-html'), js: $('code-tab-js'), react: $('code-tab-react') };
   const hub = $('hub'), hubBrand = $('hub-brand'), hubTitle = $('hub-title'), hubVersion = $('hub-version'), hubSubtitle = $('hub-subtitle');
+  const hubWsSec = $('hub-workspace-section'), hubWsTitle = $('hub-workspace-title'), hubWsDesc = $('hub-workspace-desc'), hubWsGrid = $('hub-workspace-grid');
   const hubPipelinesTitle = $('hub-pipelines-title'), hubPipelinesDesc = $('hub-pipelines-desc'), hubPipelinesGrid = $('hub-pipelines-grid');
   const hubModularTitle = $('hub-modular-title'), hubModularDesc = $('hub-modular-desc'), hubModularGrid = $('hub-modular-grid');
   const hubSkillsTitle = $('hub-skills-title'), hubSkillsDesc = $('hub-skills-desc'), hubSkillsGrid = $('hub-skills-grid');
@@ -394,6 +396,7 @@
   };
 
   const hubVfxCache = new Map(), hubTmplCache = new Map(), hubTmplInflight = new Map(), hubTmplCanvases = new Map();
+  const hubWsCache = new Map(), hubWsInflight = new Map(), hubWsCanvases = new Map();
   const hubVfxCanvases = [], thumbRigCache = new Map(), thumbCanvases = new Map(), thumbQueue = [];
   let hubRafId = 0, hubToastTimer = null, thumbPumpRunning = false;
 
@@ -479,6 +482,7 @@
     const frz = reduced();
     for (const it of hubVfxCanvases) if (it.d && it.d.frames.length) paintFit(it.c, it.d.frames[frz ? 0 : Math.floor(now / it.d.frameDuration) % it.d.frames.length], 88, 52);
     for (const [id, e] of hubTmplCanvases) { const c = hubTmplCache.get(id); if (c && c.frames.length) paintFit(e.c, c.frames[frz ? 0 : Math.floor(now / c.duration) % c.frames.length], 96, 84); }
+    for (const [p, e] of hubWsCanvases) { const c = hubWsCache.get(p); if (c && c.frames.length) paintFit(e.c, c.frames[frz ? 0 : Math.floor(now / c.duration) % c.frames.length], 96, 84); }
     if (state.hubVfxId && !vfxModal.hidden) { const d = decodeHubVfx(state.hubVfxId); if (d && d.frames.length) paintFit(vfxModalCanvas, d.frames[frz ? 0 : Math.floor(now / (state.hubVfxSlow ? d.frameDuration * 2 : d.frameDuration)) % d.frames.length], 160, 140, 4); }
     if (state.hubTmplId && !tmplModal.hidden) { const c = hubTmplCache.get(state.hubTmplId); if (c && c.frames.length) paintFit(tmplModalCanvas, c.frames[frz ? 0 : Math.floor(now / c.duration) % c.frames.length], 160, 140); }
   }
@@ -550,7 +554,6 @@
     if (!found) return;
     const s = found.spec, label = i18n.locale === 'zh-CN' ? s.labelZh : s.labelEn;
     const entry = { kind: 'builtin', id: s.id, label, key: 'builtin:' + s.id };
-    const tok = ++state.loadToken;
     closeHubModals();
     hideConflict();
     state.currentRigSha256 = null;
@@ -558,12 +561,14 @@
     updateChatAvailability(); renderOverlays();
     const cached = hubTmplCache.get(s.id);
     if (cached && cached.rig) {
+      const tok = ++state.loadToken;
       renderRig(cached.rig, { kind: 'builtin', id: s.id, label }, entry);
+      if (tok !== state.loadToken) return;
     } else {
-      await loadRig(entry);
+      const ok = await loadRig(entry);
+      if (!ok) return;
     }
-    if (tok !== state.loadToken) return;
-    if (state.rig && state.hubInspectMode) wb.setPlayEnabled(true, true);
+    if (state.rig && state.hubInspectMode && state.selectedKey === entry.key) wb.setPlayEnabled(true, true);
     renderOverlays();
   }
   const closeHubModals = () => { state.hubVfxId = null; state.hubTmplId = null; vfxModal.hidden = true; tmplModal.hidden = true; };
@@ -630,6 +635,66 @@
       ap(hubTmplGrid, makeTmplCard(s.id, zh ? UI.PERSPECTIVE_LABELS[s.persp].zh : UI.PERSPECTIVE_LABELS[s.persp].en, zh ? s.labelZh : s.labelEn, `${s.viewportW}×${s.viewportH} · ${s.actionCount}a · ${s.id}`, s.viewportW, s.viewportH, 'data-template-id'));
     }
   }
+  const hubProjectRigs = () => state.workspaceRigs.filter((r) => {
+    const norm = String(r.path || '').replace(/\\/g, '/');
+    const m = /(?:^|\/)packages\/pipeline\/rigs\/([^/]+)\/rig\.json$/.exec(norm);
+    return !(m && m[1] === r.id && state.builtinRigs.some((b) => b.id === r.id));
+  });
+  async function openWorkspaceInWorkbench(entry) {
+    if (!entry) return;
+    closeHubModals();
+    hideConflict();
+    state.currentRigSha256 = null;
+    state.selectedKey = entry.key; state.activeEntry = entry; state.hubInspectMode = true; state.loading = true;
+    updateChatAvailability(); renderOverlays();
+    const ok = await loadRig(entry);
+    if (!ok || !state.rig || !state.hubInspectMode || state.selectedKey !== entry.key) return;
+    wb.setPlayEnabled(true, true);
+    renderOverlays();
+  }
+  function renderHubWorkspace() {
+    hubWsCanvases.clear(); cl(hubWsGrid);
+    const items = hubProjectRigs();
+    hubWsSec.hidden = items.length === 0;
+    if (!items.length) return;
+    hubWsTitle.textContent = t('hubWorkspace');
+    hubWsDesc.textContent = t('hubWorkspaceDesc');
+    const badge = t('hubWorkspaceBadge');
+    for (const r of items) {
+      const card = mk('button', 'hub-tmpl-card'); card.type = 'button'; sa(card, 'data-workspace-path', r.path);
+      const st = mk('div', 'pxs-stage hub-tmpl-stage'); sa(st, 'data-backdrop', 'darkroom');
+      const cached = hubWsCache.get(r.path), c = makeCanvas(96, 84); sa(c, 'aria-hidden', true); c.hidden = !cached;
+      const ph = mk('span', 'hub-tmpl-ph pxs-mono', 'RIG'); sa(ph, 'translate', 'no'); ph.hidden = Boolean(cached);
+      const gl = mk('div', 'pxs-ground-line'); sa(gl, 'aria-hidden', true);
+      ap(st, mk('span', 'hub-tmpl-badge', badge), c, ph, gl);
+      const meta = mk('div', 'hub-card-meta'), nm = mk('span', 'hub-card-name pxs-truncate', entryLabel(r)); UI.markUntranslated(nm);
+      const sub = mk('span', 'hub-card-sub pxs-mono pxs-truncate', r.path); sa(sub, 'translate', 'no'); sub.title = r.path; sub.style.display = 'block';
+      ap(meta, nm, sub); ap(card, st, meta);
+      ev(card, 'click', () => { void openWorkspaceInWorkbench(r); });
+      hubWsCanvases.set(r.path, { c, ph });
+      ap(hubWsGrid, card);
+    }
+  }
+  async function loadHubWorkspaceRigs() {
+    if (!state.handshakeDone || state.layoutMode !== 'global') return;
+    const tasks = [];
+    for (const r of hubProjectRigs()) {
+      if (hubWsCache.has(r.path) || hubWsInflight.has(r.path)) continue;
+      const p = bridge.request('tools/call', { name: 'pxs_read_rig', arguments: { path: r.path } }).then((res) => {
+        const rig = res && !res.isError && res.structuredContent ? res.structuredContent.rig : null;
+        if (!rig || rig.schemaVersion !== 'pxs-rig-character/1') return;
+        const plan = UI.buildFramePlan(rig, { actionName: 'idle', directionName: 'S', lutName: 'original' });
+        const frames = UI.renderFramePlan(plan, makeCanvas);
+        if (frames.length) {
+          hubWsCache.set(r.path, { rig, frames, duration: plan.frameDuration || 180 });
+          const e = hubWsCanvases.get(r.path); if (e) { e.c.hidden = false; e.ph.hidden = true; }
+          if (state.layoutMode === 'global') drawHubFrame(Date.now());
+        }
+      }).catch(() => {}).finally(() => hubWsInflight.delete(r.path));
+      hubWsInflight.set(r.path, p); tasks.push(p);
+    }
+    if (tasks.length) await Promise.allSettled(tasks);
+  }
   function renderHub() {
     const zh = i18n.locale === 'zh-CN';
     hubTitle.textContent = t('hubTitle'); hubVersion.textContent = appInfo.version; hubSubtitle.textContent = t('hubSubtitle');
@@ -639,6 +704,7 @@
     hubVfxTitle.textContent = t('secVfx'); hubVfxDesc.textContent = t('secVfxDesc');
     hubTmplTitle.textContent = t('secProfiles'); hubTmplDesc.textContent = t('secProfilesDesc');
     hubRefTitle.textContent = t('secRef'); hubActionsTitle.textContent = t('secActions'); hubLutsTitle.textContent = t('secPalettes');
+    renderHubWorkspace();
     renderHubPipelines();
     cl(hubSkillsGrid);
     for (const sk of UI.HUB_SKILLS) {
@@ -729,7 +795,7 @@
       if (state.switcherMenuOpen) { state.switcherMenuOpen = false; renderSwitcherMenu(); }
       hideConflict(); wb.closeDrawer(); wb.closeExport(); composer.close(); renderRefine(); setStatus('', false);
       if (prev !== 'global' || !hubSkillsGrid.children.length) renderHub();
-      startHubLoop(); if (state.handshakeDone) { loadVfxBank(); loadHubTemplates(); }
+      startHubLoop(); if (state.handshakeDone) { loadVfxBank(); loadHubTemplates(); loadHubWorkspaceRigs(); }
     } else {
       stopHubLoop(); closeHubModals();
       if (prev === 'global') {
@@ -856,7 +922,9 @@
     if (Array.isArray(wRaw)) state.workspaceRigs = wRaw.filter((x) => x && x.path).map((x) => ({ kind: 'path', id: x.id || x.path, path: x.path, label: UI.rigDisplayTitle({ entryLabel: x.label, entryPath: x.path, fallback: x.path.split('/').pop() || x.path }), key: 'path:' + x.path }));
     if (Array.isArray(mRaw)) state.modularRigs = mRaw.filter((x) => x && x.id).map((x) => ({ kind: 'builtin', id: x.id, label: x.label || x.id, pipeline: x.pipeline || 'modular-64', key: 'builtin:' + x.id }));
     if (state.focusPath && !state.workspaceRigs.some((r) => r.path === state.focusPath)) state.workspaceRigs.unshift({ kind: 'path', id: state.focusPath, path: state.focusPath, label: UI.rigDisplayTitle({ entryPath: state.focusPath, fallback: state.focusPath }), key: 'path:' + state.focusPath });
-    renderLibrary(); if (state.layoutMode !== 'global') pickSelection();
+    renderLibrary();
+    if (state.layoutMode === 'global') { renderHubWorkspace(); if (state.handshakeDone) loadHubWorkspaceRigs(); }
+    else pickSelection();
   }
   function pickSelection() {
     if (state.hubInspectMode) return;
@@ -885,13 +953,14 @@
     const tok = ++state.loadToken; state.loading = true; state.currentRigSha256 = null; hideConflict(); setStatus(i18n.locale === 'zh-CN' ? '载入角色…' : 'Loading rig…', false);
     try {
       const res = await bridge.request('tools/call', { name: 'pxs_read_rig', arguments: entry.kind === 'builtin' ? { rigId: entry.id } : { path: entry.path } });
-      if (tok !== state.loadToken) return;
+      if (tok !== state.loadToken) return false;
       if (!res || res.isError) throw new Error((res && res.content && res.content[0] && res.content[0].text) || 'pxs_read_rig failed');
       const rig = res.structuredContent && res.structuredContent.rig;
       if (!rig || rig.schemaVersion !== 'pxs-rig-character/1') throw new Error('Invalid rig payload');
       state.currentRigSha256 = typeof res.structuredContent.sha256 === 'string' ? res.structuredContent.sha256 : null;
       renderRig(rig, res.structuredContent.source || null, entry);
-    } catch (e) { if (tok !== state.loadToken) return; state.loading = false; state.rig = null; state.currentRigSha256 = null; wb.clearRig(); setStatus('Error: ' + (e && e.message ? e.message : 'failed to load rig'), true); }
+      return Boolean(state.rig);
+    } catch (e) { if (tok !== state.loadToken) return false; state.loading = false; state.rig = null; state.currentRigSha256 = null; wb.clearRig(); setStatus('Error: ' + (e && e.message ? e.message : 'failed to load rig'), true); return false; }
   }
   async function refreshListings(force) {
     if (state.listRequested && !force) return; state.listRequested = true;
@@ -976,7 +1045,7 @@
     applyHostContext(bridge.hostContext || {});
     state.handshakeDone = true; state.ready = true; sendSizeChanged();
     loadVfxBank();
-    if (state.layoutMode === 'global') { renderHub(); startHubLoop(); loadHubTemplates(); } else refreshListings(false);
+    if (state.layoutMode === 'global') { renderHub(); startHubLoop(); loadHubTemplates(); loadHubWorkspaceRigs(); } else refreshListings(false);
   }).catch((e) => setStatus('Host bridge unavailable: ' + (e && e.message ? e.message : 'unknown error'), true));
   setTimeout(() => { if (state.layoutMode === 'aux_pane' && state.handshakeDone && !state.rig && !state.loading && !state.builtinRigs.length && !state.workspaceRigs.length) selectEntry({ kind: 'builtin', id: DEFAULT_RIG_ID, label: DEFAULT_RIG_ID, default: true, key: 'builtin:' + DEFAULT_RIG_ID }); }, 1500);
 })();

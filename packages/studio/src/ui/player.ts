@@ -334,9 +334,36 @@ function rleDecodedLength(raw: Uint8Array): number {
   return total;
 }
 
+const DIRECTION_MIRROR_SOURCE: Readonly<Record<string, string>> = { W: 'E', SW: 'SE', NW: 'NE' };
+
+function hasDirStrip(entry: ActionDirection | undefined): entry is ActionDirection & { strip: IndexedSprite } {
+  return Boolean(entry && entry.strip && typeof entry.strip.indices === 'string');
+}
+
+export function directionMirrorSource(
+  action: RigAction | null | undefined,
+  directionName: string | null | undefined,
+): string | null {
+  if (!action || !action.directions || typeof action.directions !== 'object' || !directionName) return null;
+  if (Object.prototype.hasOwnProperty.call(action.directions, directionName) && hasDirStrip(action.directions[directionName])) {
+    return null;
+  }
+  const source = Object.prototype.hasOwnProperty.call(DIRECTION_MIRROR_SOURCE, directionName)
+    ? DIRECTION_MIRROR_SOURCE[directionName]!
+    : '';
+  return source && Object.prototype.hasOwnProperty.call(action.directions, source) && hasDirStrip(action.directions[source])
+    ? source
+    : null;
+}
+
 export function directionKeys(action: RigAction | null | undefined): string[] {
   if (!action || !action.directions || typeof action.directions !== 'object') return [];
-  const dirs = Object.keys(action.directions);
+  const dirs = Object.keys(action.directions).filter((key) => hasDirStrip(action.directions![key]));
+  for (const [derived, source] of Object.entries(DIRECTION_MIRROR_SOURCE)) {
+    if (!dirs.includes(derived) && Object.prototype.hasOwnProperty.call(action.directions, source) && hasDirStrip(action.directions[source])) {
+      dirs.push(derived);
+    }
+  }
   const ordered: string[] = DIRECTION_ORDER.filter((key) => dirs.includes(key));
   for (const key of dirs) {
     if (!ordered.includes(key)) ordered.push(key);
@@ -352,6 +379,8 @@ export interface ResolvedView {
   action: RigAction;
   actionName: string;
   directionKey: string | null;
+  mirrored: boolean;
+  mirrorSource: string | null;
   entry: ActionDirection;
   strip: IndexedSprite;
   outfitSource: Record<string, OutfitLayerSet>;
@@ -372,6 +401,8 @@ export function resolveView(
       action,
       actionName: chosen,
       directionKey: null,
+      mirrored: false,
+      mirrorSource: null,
       entry: action,
       strip: action.strip,
       outfitSource: action.outfits && typeof action.outfits === 'object' ? action.outfits : {},
@@ -380,17 +411,48 @@ export function resolveView(
   if (action.directions && typeof action.directions === 'object') {
     const namesForAction = Object.keys(action.directions);
     if (namesForAction.length === 0) return null;
-    const preferred = directionName && action.directions[directionName]
-      ? directionName
-      : (namesForAction.includes('S') ? 'S' : namesForAction[0]!);
+    if (directionName) {
+      if (Object.prototype.hasOwnProperty.call(action.directions, directionName) && hasDirStrip(action.directions[directionName])) {
+        const entry = action.directions[directionName]!;
+        return {
+          action,
+          actionName: chosen,
+          directionKey: directionName,
+          mirrored: false,
+          mirrorSource: null,
+          entry,
+          strip: entry.strip,
+          outfitSource: entry.outfits && typeof entry.outfits === 'object' ? entry.outfits : (action.outfits || {}),
+        };
+      }
+      const mirrorSrc = directionMirrorSource(action, directionName);
+      if (mirrorSrc) {
+        const entry = action.directions[mirrorSrc];
+        if (hasDirStrip(entry)) {
+          return {
+            action,
+            actionName: chosen,
+            directionKey: directionName,
+            mirrored: true,
+            mirrorSource: mirrorSrc,
+            entry,
+            strip: entry.strip,
+            outfitSource: entry.outfits && typeof entry.outfits === 'object' ? entry.outfits : (action.outfits || {}),
+          };
+        }
+      }
+    }
+    const preferred = namesForAction.includes('S') ? 'S' : namesForAction[0]!;
     const ordered = [preferred, ...namesForAction.filter((key) => key !== preferred)];
     for (const key of ordered) {
       const entry = action.directions[key];
-      if (entry && entry.strip && typeof entry.strip.indices === 'string') {
+      if (hasDirStrip(entry)) {
         return {
           action,
           actionName: chosen,
           directionKey: key,
+          mirrored: false,
+          mirrorSource: null,
           entry,
           strip: entry.strip,
           outfitSource: entry.outfits && typeof entry.outfits === 'object' ? entry.outfits : (action.outfits || {}),
@@ -487,6 +549,7 @@ export interface FramePlanOptions {
 export interface FramePlan {
   actionName: string;
   directionKey: string | null;
+  directionMirrored: boolean;
   outfit: string;
   composition: 'complete' | 'layered';
   lut: string;
@@ -881,6 +944,7 @@ export function buildFramePlan(rig: RigBundle, options: FramePlanOptions = {}): 
       return {
         actionName: view.actionName,
         directionKey: view.directionKey,
+        directionMirrored: view.mirrored,
         outfit: outfit.id,
         composition: 'complete',
         lut: lutName,
@@ -972,6 +1036,7 @@ export function buildFramePlan(rig: RigBundle, options: FramePlanOptions = {}): 
   return {
     actionName: view.actionName,
     directionKey: view.directionKey,
+    directionMirrored: view.mirrored,
     outfit: outfit.id,
     composition: 'layered',
     lut: lutName,
@@ -1419,6 +1484,7 @@ export function decodeVfxAsset(asset: VfxAsset, lutName: string | undefined, cre
   const plan: FramePlan = {
     actionName: 'vfx',
     directionKey: null,
+    directionMirrored: false,
     outfit: '',
     composition: 'layered',
     lut: lutName || DEFAULT_LUT,
@@ -1649,7 +1715,12 @@ export class RigPlayer {
   scale = 1;
   playing = true;
   flipped = false;
+  directionMirrored = false;
   playbackSpeed = 1;
+
+  get effectiveFlipped(): boolean {
+    return this.directionMirrored !== this.flipped;
+  }
   forceLoop = false;
   showWeapon = false;
   showHeadgear = false;
@@ -1720,6 +1791,7 @@ export class RigPlayer {
     this.requestedOutfit = options.outfitName || '';
     this.actionName = actionName;
     this.directionKey = this.pickDirection(actionName, options.directionName || null);
+    this.directionMirrored = false;
     if (!options.keepScale) {
       this.scale = Math.max(this.minScale, Math.min(this.maxScale, defaultScaleForViewport(this.viewportW, this.viewportH, 240, this.maxScale)));
     }
@@ -1774,13 +1846,19 @@ export class RigPlayer {
     this.draw();
   }
 
-  selectDirection(key: string): void {
+  selectDirection(key: string, options?: { preserveElapsed?: boolean }): void {
     if (!this.rig || !this.actionName) return;
     if (!this.directions().includes(key)) return;
     this.directionKey = key;
-    this.elapsed = 0;
-    this.lastTs = 0;
-    this.applyFrames();
+    if (options?.preserveElapsed === true) {
+      this.applyFrames();
+      const total = Math.max(1, this.frames.length * this.frameDuration);
+      if (this.elapsed >= total) this.elapsed %= total;
+    } else {
+      this.elapsed = 0;
+      this.lastTs = 0;
+      this.applyFrames();
+    }
     this.draw();
   }
 
@@ -1941,7 +2019,7 @@ export class RigPlayer {
     return renderSpriteStripCanvas(this.frames, {
       scale,
       outlineHex,
-      flipped: this.flipped,
+      flipped: this.effectiveFlipped,
       createCanvas: this.createCanvas,
     });
   }
@@ -1951,7 +2029,7 @@ export class RigPlayer {
     return exportSpriteStripDataUrl(this.frames, {
       scale,
       outlineHex,
-      flipped: this.flipped,
+      flipped: this.effectiveFlipped,
       createCanvas: this.createCanvas,
     });
   }
@@ -2027,6 +2105,7 @@ export class RigPlayer {
     this.loop = entry.plan.loop;
     this.frameW = entry.plan.frameW;
     this.frameH = entry.plan.frameH;
+    this.directionMirrored = entry.plan.directionMirrored;
     if (entry.plan.directionKey && entry.plan.directionKey !== this.directionKey) {
       this.directionKey = entry.plan.directionKey;
     }
@@ -2062,7 +2141,7 @@ export class RigPlayer {
     }
     this.ctx.imageSmoothingEnabled = false;
     this.ctx.clearRect(0, 0, geom.canvasW, geom.canvasH);
-    const canFlip = this.flipped
+    const canFlip = this.effectiveFlipped
       && typeof this.ctx.save === 'function'
       && typeof this.ctx.translate === 'function'
       && typeof this.ctx.scale === 'function'
