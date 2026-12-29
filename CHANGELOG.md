@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.2.2] - 2026-12-29
+
+### Bug Fixes
+
+- **studio,runtime:** Derive mirrored West directions, upgrade 2D Play Mode, and sync plugin workspace roots ([#145](https://github.com/PXS-Lab/pxs-gen/pull/145)) ([`0d55e0f`](https://github.com/PXS-Lab/pxs-gen/commit/0d55e0f123b55759f970b2e73b3865fef25cf5eb))
+
 ## [0.2.1] - 2026-12-29
 
 ### Documentation
