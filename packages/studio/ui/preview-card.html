@@ -539,11 +539,11 @@
 
   function updateChatAvailability() {
     state.canMessage = UI.canSendChatMessage(state.hostCapabilities, state.displayMode);
-    const blocked = !state.canMessage || state.sending;
+    const blocked = !state.canMessage || state.sending || state.toolError;
     els.useInProject.disabled = blocked;
     els.refineToggle.disabled = blocked;
     els.refineSend.disabled = blocked;
-    els.refineInput.disabled = !state.canMessage;
+    els.refineInput.disabled = !state.canMessage || state.toolError;
   }
 
   function sendUiMessage(text) {
@@ -944,10 +944,31 @@
       state.loaded = false;
       state.activeRequestKey = '';
       state.toolError = true;
+      state.rig = null;
+      state.source = null;
+      state.fileName = null;
+      state.actionName = null;
+      state.directionKey = null;
+      state.actionMenuOpen = false;
+      lastFrame = { index: 0, count: 1 };
       if (player) player.stop();
+      if (els.canvas && els.canvas.getContext) {
+        const ctx = els.canvas.getContext('2d');
+        if (ctx && typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, els.canvas.width, els.canvas.height);
+      }
+      els.title.textContent = 'PXS Rig';
+      els.title.setAttribute('title', 'PXS Rig');
+      els.codePath.textContent = '';
+      els.codeSnippet.textContent = '';
+      els.motionGroup.hidden = true;
+      els.dirCycle.hidden = true;
+      codeDrawer.close();
+      composer.close();
       const errText = (params.content && params.content[0] && typeof params.content[0].text === 'string' && params.content[0].text)
         || (params.structuredContent && params.structuredContent.error && typeof params.structuredContent.error.message === 'string' && params.structuredContent.error.message)
         || 'pxs_preview_rig failed';
+      updateChatAvailability();
+      renderText();
       setStatus(formatErrorText(errText), true);
       sendSizeChanged();
       return;

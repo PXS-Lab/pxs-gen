@@ -659,7 +659,7 @@ interface Harness {
   dispatchWindow: (type: string, event?: Record<string, unknown>) => void;
   flush: () => Promise<void>;
   flushRaf: (steps?: number) => void;
-  flushTimers: () => void;
+  flushTimers: (maxMs?: number) => number[];
   rafPending: () => number;
   context: vm.Context;
 }
@@ -919,9 +919,17 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     }
   }
 
-  function flushTimers(): void {
-    const batch = timers.splice(0);
-    for (const entry of batch) entry.cb();
+  function flushTimers(maxMs?: number): number[] {
+    const due: Array<{ id: number; cb: () => void; ms: number }> = [];
+    const remaining: Array<{ id: number; cb: () => void; ms: number }> = [];
+    for (const entry of timers) {
+      if (maxMs === undefined || entry.ms <= maxMs) due.push(entry);
+      else remaining.push(entry);
+    }
+    timers.length = 0;
+    timers.push(...remaining);
+    for (const entry of due) entry.cb();
+    return due.map((entry) => entry.ms);
   }
 
   return {
@@ -6665,11 +6673,18 @@ test('preview-card late tool-result supersedes in-flight 1200ms default fallback
   assert.equal(harness.elements.get('code-path')!.textContent, `./${workspacePath}`);
 });
 
-test('preview-card surfaces tool-result isError without falling back to default rig', async () => {
+test('preview-card surfaces tool-result isError without falling back to default rig and clears stale state', async () => {
   const harness = await runPreview({
     deliverToolResult: false,
+    hostCapabilities: { message: { text: {} } },
     hostContext: { displayMode: 'inline', locale: 'en-US' },
   });
+  // First trigger the fallback load so stale rig/source state is populated, then deliver late isError.
+  harness.flushTimers(1200);
+  await harness.flush();
+  assert.equal(harness.elements.get('rig-title')!.textContent, 'Side Chibi 64 Mvp');
+  assert.equal(harness.elements.get('use-in-project')!.disabled, false);
+
   harness.deliver({
     jsonrpc: '2.0',
     method: 'ui/notifications/tool-result',
@@ -6685,8 +6700,32 @@ test('preview-card surfaces tool-result isError without falling back to default 
   const status = harness.elements.get('status')!;
   assert.equal(status.classList.contains('error'), true);
   assert.match(status.textContent, /NOT_FOUND|rig file not found/);
+  assert.equal(harness.elements.get('rig-title')!.textContent, 'PXS Rig');
+  assert.equal(harness.elements.get('code-path')!.textContent, '');
+  assert.equal(harness.elements.get('code-snippet')!.textContent, '');
+  assert.equal(harness.elements.get('use-in-project')!.disabled, true);
+  assert.equal(harness.elements.get('refine-toggle')!.disabled, true);
+  harness.elements.get('code-toggle')!.dispatch('click');
+  assert.equal(harness.elements.get('code-snippet')!.textContent, '', 'Get Code must not expose stale rig after isError');
+
+  // Fresh card receiving isError directly never triggers the default fallback.
+  const fresh = await runPreview({
+    deliverToolResult: false,
+    hostContext: { displayMode: 'inline', locale: 'en-US' },
+  });
+  fresh.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: {
+      isError: true,
+      content: [{ type: 'text', text: 'ERROR NOT_FOUND: rig file not found' }],
+      structuredContent: { error: { code: 'NOT_FOUND', message: 'rig file not found' } },
+    },
+  });
+  fresh.flushTimers();
+  await fresh.flush();
   assert.equal(
-    requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_read_rig').length,
+    requestParams(fresh, 'tools/call').filter((p) => p.name === 'pxs_read_rig').length,
     0,
     'tool-result isError must not trigger default rig fallback',
   );
@@ -6698,7 +6737,11 @@ test('preview-card loads default rig only after 1200ms fallback when no host not
     hostContext: { displayMode: 'inline', locale: 'en-US' },
   });
   assert.equal(requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_read_rig').length, 0);
-  harness.flushTimers();
+  assert.deepEqual(harness.flushTimers(1199), [], 'fallback must not fire before 1200ms');
+  await harness.flush();
+  assert.equal(requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_read_rig').length, 0);
+
+  assert.deepEqual(harness.flushTimers(1200), [1200], 'fallback timer must be scheduled at 1200ms');
   await harness.flush();
 
   const calls = requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_read_rig');
