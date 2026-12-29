@@ -96,7 +96,7 @@ function main() {
   }
 
   let pluginDataDir = null;
-  for (const raw of [process.env.PLUGIN_DATA, process.env.PXS_PLUGIN_DATA]) {
+  for (const raw of [process.env.PXS_PLUGIN_DATA, process.env.PLUGIN_DATA]) {
     if (typeof raw !== 'string') continue;
     const trimmed = raw.trim();
     if (!trimmed || trimmed.includes('${') || /[\u0000-\u001f\u007f]/.test(trimmed)) continue;

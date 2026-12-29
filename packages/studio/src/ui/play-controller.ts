@@ -79,10 +79,23 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
   const has = (id: string) => { const a = acts(); return Boolean(a && own(a, id)); };
   const dirs = () => {
     const p = gp();
-    if (p && typeof p.directions === 'function') return p.directions();
+    if (p && typeof p.directions === 'function') {
+      const activeDirs = p.directions();
+      if (activeDirs.length > 0) return activeDirs;
+    }
     const a = acts();
-    const cur = p && p.actionName && a ? a[p.actionName] : undefined;
-    return directionKeys(cur || Object.values(a || {})[0]);
+    if (!a) return [];
+    const cur = p && p.actionName ? directionKeys(a[p.actionName]) : [];
+    if (cur.length > 0) return cur;
+    if (own(a, W)) {
+      const walkDirs = directionKeys(a[W]);
+      if (walkDirs.length > 0) return walkDirs;
+    }
+    for (const act of Object.values(a)) {
+      const actDirs = directionKeys(act);
+      if (actDirs.length > 0) return actDirs;
+    }
+    return [];
   };
   const isTopDown = () => {
     const a = acts();
