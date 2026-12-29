@@ -1007,7 +1007,7 @@
   }
   function applyListings(bRaw, wRaw, mRaw) {
     if (Array.isArray(bRaw)) state.builtinRigs = bRaw.filter((x) => x && x.id).map((x) => ({ kind: 'builtin', id: x.id, label: x.label || x.id, default: x.default === true, key: 'builtin:' + x.id }));
-    if (Array.isArray(wRaw)) { state.workspaceListed = true; state.workspaceRigs = wRaw.filter((x) => x && x.path).map((x) => ({ kind: 'path', id: x.id || x.path, path: x.path, label: UI.rigDisplayTitle({ entryLabel: x.label, entryPath: x.path, fallback: x.path.split('/').pop() || x.path }), key: 'path:' + x.path })); }
+    if (Array.isArray(wRaw)) state.workspaceRigs = wRaw.filter((x) => x && x.path).map((x) => ({ kind: 'path', id: x.id || x.path, path: x.path, label: UI.rigDisplayTitle({ entryLabel: x.label, entryPath: x.path, fallback: x.path.split('/').pop() || x.path }), key: 'path:' + x.path }));
     if (Array.isArray(mRaw)) state.modularRigs = mRaw.filter((x) => x && x.id).map((x) => ({ kind: 'builtin', id: x.id, label: x.label || x.id, pipeline: x.pipeline || 'modular-64', key: 'builtin:' + x.id }));
     if (state.focusPath && !state.workspaceRigs.some((r) => r.path === state.focusPath)) state.workspaceRigs.unshift({ kind: 'path', id: state.focusPath, path: state.focusPath, label: UI.rigDisplayTitle({ entryPath: state.focusPath, fallback: state.focusPath }), key: 'path:' + state.focusPath });
     renderLibrary();
@@ -1058,7 +1058,7 @@
       if (res && res.isError && args.dir) { err = (res.content && res.content[0] && res.content[0].text) || 'directory scan failed'; res = await bridge.request('tools/call', { name: 'pxs_list_rigs', arguments: {} }); }
       if (!res || res.isError) return;
       state.dirError = err; if (err) setStatus(dirErrTxt(err), true); else if (!state.loading) setStatus('', false);
-      const sc = res.structuredContent || {}; applyListings(sc.builtinRigs, sc.workspaceRigs, sc.modularRigs);
+      const sc = res.structuredContent || {}; if (Array.isArray(sc.workspaceRigs)) state.workspaceListed = true; applyListings(sc.builtinRigs, sc.workspaceRigs, sc.modularRigs);
     } catch {}
   }
   function renderText() {
@@ -1134,7 +1134,7 @@
     if (state.layoutMode !== 'global') wb.handleKeydown(e);
   });
   bridge.on('ui/notifications/tool-input', (p) => { const a = (p && p.arguments) || {}; if (a.dir) state.dir = a.dir; if (a.path) state.focusPath = a.path; if (state.handshakeDone) applyListings(state.builtinRigs, state.workspaceRigs, state.modularRigs); });
-  bridge.on('ui/notifications/tool-result', (p) => { const s = p && p.structuredContent; if (!s) return; if (s.dir) state.dir = s.dir; if (s.path) state.focusPath = s.path; if (s.focus && s.focus.path) state.focusPath = s.focus.path; applyListings(s.builtinRigs, s.workspaceRigs, s.modularRigs); });
+  bridge.on('ui/notifications/tool-result', (p) => { const s = p && p.structuredContent; if (!s) return; if (s.dir) state.dir = s.dir; if (s.path) state.focusPath = s.path; if (s.focus && s.focus.path) state.focusPath = s.focus.path; if (Array.isArray(s.workspaceRigs)) state.workspaceListed = true; applyListings(s.builtinRigs, s.workspaceRigs, s.modularRigs); });
   bridge.onHostContextChanged(applyHostContext);
   i18n.subscribe(renderText);
   if (typeof ResizeObserver === 'function') new ResizeObserver(syncLayoutOnResize).observe($('stage'));

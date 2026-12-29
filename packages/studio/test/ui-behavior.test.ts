@@ -6699,9 +6699,17 @@ test('Global Hub workspace tab lazily scans on first open, shows empty state, an
   const listCalls = () => requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_list_rigs').length;
   assert.equal(listCalls(), 0, 'Global startup never calls pxs_list_rigs');
 
+  // An unrelated tool-input notification must not prematurely mark workspaceRigs as listed.
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-input',
+    params: { arguments: { dir: '.' } },
+  });
+  await harness.flush();
+
   elements.get('hub-tab-workspace')!.dispatch('click');
   await harness.flush();
-  assert.equal(listCalls(), 1, 'opening Your Project tab lazily triggers pxs_list_rigs once');
+  assert.equal(listCalls(), 1, 'opening Your Project tab lazily triggers pxs_list_rigs once even after tool-input');
   assert.equal(elements.get('hub-workspace-grid')!.hidden, true);
   assert.equal(elements.get('hub-workspace-empty')!.hidden, false, 'empty state shown when no project rigs exist');
   assert.equal(elements.get('hub-tab-workspace-count')!.hidden, true);
