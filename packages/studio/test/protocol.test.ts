@@ -800,7 +800,7 @@ test('resources/list and resources/read expose three self-contained UI resources
       assert.ok(Buffer.byteLength(textOf(openEmpty), 'utf8') < MAX_TEXT_BYTES);
       const emptyStructured = structuredOf(openEmpty);
       assert.deepEqual(emptyStructured.workspaceRigs, []);
-      assert.equal((emptyStructured.builtinRigs as unknown[]).length, 8);
+      assert.equal((emptyStructured.builtinRigs as unknown[]).length, 9);
     } finally {
       await emptyCli.close();
       rmSync(emptyWorkspace, { recursive: true, force: true });
@@ -1268,13 +1268,13 @@ test('modular 64x64 built-in rigs compile live, list separately from builtinRigs
     await initializeClient(uiClient, 'ui');
     await initializeClient(cliClient, 'cli');
 
-    // pxs_list_rigs and pxs_open_studio keep builtinRigs length 8 and add modularRigs (2).
+    // pxs_list_rigs and pxs_open_studio keep builtinRigs length 9 and add modularRigs (2).
     for (const toolName of ['pxs_list_rigs', 'pxs_open_studio'] as const) {
       const res = await callTool(uiClient, toolName, {});
       assert.equal(res.isError, undefined, `${toolName} should succeed`);
       assert.ok(Buffer.byteLength(textOf(res), 'utf8') < MAX_TEXT_BYTES);
       const data = structuredOf(res);
-      assert.equal((data.builtinRigs as unknown[]).length, 8);
+      assert.equal((data.builtinRigs as unknown[]).length, 9);
       const modularRigs = data.modularRigs as Array<Record<string, unknown>>;
       assert.ok(Array.isArray(modularRigs));
       assert.equal(modularRigs.length, 2);

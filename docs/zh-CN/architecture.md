@@ -6,7 +6,7 @@
 
 在像素动画中，如果用独立服装层去覆盖扭转的身体轮廓，哪怕只有 1 像素偏差，也会让头发、肩膀或肢体像素从衣服边缘漏出。
 
-`pxs-gen` 因此将 `composition: 'complete'` 设为 8 套内置角色和 `rig pack` 的默认模式。该模式下每帧装扮直接保存完整的 24 色角色轮廓，并省略 `hairLayers`。当 `outfitComposition(outfitInfo) === 'complete'` 且对应帧存在时，合成器会跳过 `hair_back`、`base_body`、`hair_bangs` 和 `hair_top`，实现零重影播放，同时保留动态调色板 LUT、装备挂载与 VFX。
+`pxs-gen` 因此将 `composition: 'complete'` 设为 9 套内置角色和 `rig pack` 的默认模式。该模式下每帧装扮直接保存完整的 24 色角色轮廓，并省略 `hairLayers`。当 `outfitComposition(outfitInfo) === 'complete'` 且对应帧存在时，合成器会跳过 `hair_back`、`base_body`、`hair_bangs` 和 `hair_top`，实现零重影播放，同时保留动态调色板 LUT、装备挂载与 VFX。
 
 自定义角色包仍可使用兼容旧版的 `composition: 'layered'` 模式，按 `DEFAULT_Z_ORDER` 分层绘制。
 
@@ -58,7 +58,7 @@ VFX 叠加层与角色帧解耦。动作通过 `taxonomy.vfxRefs` 引用共享�
 1. 默认模式（`pnpm run build:studio`）将 `packages/studio/**` 打包为零运行时依赖的 stdio MCP 服务 `scripts/pxs-mcp-studio.mjs`，仅导入 `node:` 内置模块，确保 AGY 插件无需安装 `node_modules` 即可直接由 Node.js 启动。构建拆分会将工作台代码和 `vfx-bank.json` 从 `preview-card.html` 中剔除，不在 `studio.html` 中混入 CLI HTTP 逻辑，并暴露 6 个工具（`pxs_preview_rig`、`pxs_open_studio`、`pxs_view_rig_file`、`pxs_read_rig`、`pxs_list_rigs` 与 `pxs_save_rig_overrides`）。
 2. CLI 产物模式（`node scripts/build-studio.ts --cli-dist`，由 `pnpm run build` 调用）生成被 git 忽略的 `packages/studio/dist/cli-studio.html` 和 `packages/studio/dist/standalone-template.html`。CLI `pxs-gen preview`（包括 `127.0.0.1` 回环 HTTP 服务器与无端口 `--out-html`）均渲染这套统一的 Pixel Atelier v2 界面。
 
-旧版独立 Viewer 包与旧版 CLI HTML 渲染器已退役，去除了重复的角色 JSON 拷贝（8 套内置角色总体积从 `2.22 MB` 降至 `1.11 MB`），并将所有预览入口收敛至 `packages/studio/`。工作区直接写回逻辑位于 `packages/studio/src/slot-overrides-io.ts`，包含工作区路径约束、`O_NOFOLLOW`、大小上限（`64 KiB`、`1 MiB`、`10 MiB`）和 SHA-256 乐观并发控制。
+旧版独立 Viewer 包与旧版 CLI HTML 渲染器已退役，去除了重复的角色 JSON 拷贝（9 套内置角色总体积 `1.19 MB`，此前 8 套双份拷贝为 `2.22 MB`），并将所有预览入口收敛至 `packages/studio/`。工作区直接写回逻辑位于 `packages/studio/src/slot-overrides-io.ts`，包含工作区路径约束、`O_NOFOLLOW`、大小上限（`64 KiB`、`1 MiB`、`10 MiB`）和 SHA-256 乐观并发控制。
 
 发布脚本 `scripts/release-version.ts` 会锁步更新 `package.json` 和 `.antigravity-plugin/plugin.json`。正式发布使用 `pnpm run release:publish`（基于 npm OIDC Trusted Publishing，先发布 `pxs-gen`，再发布 `@pxs-gen/cli`），本地首次发布使用 `pnpm run release:bootstrap`。
 

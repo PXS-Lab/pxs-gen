@@ -110,6 +110,14 @@ const SHIPPED_RIGS = [
     actions: ['walk'],
   },
   {
+    id: 'heroic_256_pilot',
+    profile: 'heroic_256',
+    path: 'packages/pipeline/rigs/heroic_256_pilot/rig.json',
+    layers: 3,
+    directions: ['E', 'N', 'S'],
+    actions: ['walk'],
+  },
+  {
     id: 'quad_pet_64_shiba',
     profile: 'quad_pet_64',
     path: 'packages/pipeline/rigs/quad_pet_64_shiba/rig.json',

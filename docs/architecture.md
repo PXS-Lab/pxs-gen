@@ -6,7 +6,7 @@ This page explains the core design choices behind `pxs-gen`, including compositi
 
 Pixel-art character animation breaks down when an outfit layer tries to cover a separately drawn body sprite across twisting silhouettes. Any single-pixel offset leaves stray hair, shoulder, or limb pixels peeking out behind the costume.
 
-`pxs-gen` solves this by making `composition: 'complete'` the default for all 8 shipped rigs and for `rig pack`. In `complete` mode, each outfit frame holds the full 24-color character silhouette and omits `hairLayers`. When `outfitComposition(outfitInfo) === 'complete'` and the frame exists, the compositor skips `hair_back`, `base_body`, `hair_bangs`, and `hair_top`. Playback has zero ghosting while keeping palette LUTs, gear attachments, and VFX dynamic.
+`pxs-gen` solves this by making `composition: 'complete'` the default for all 9 shipped rigs and for `rig pack`. In `complete` mode, each outfit frame holds the full 24-color character silhouette and omits `hairLayers`. When `outfitComposition(outfitInfo) === 'complete'` and the frame exists, the compositor skips `hair_back`, `base_body`, `hair_bangs`, and `hair_top`. Playback has zero ghosting while keeping palette LUTs, gear attachments, and VFX dynamic.
 
 Custom rigs still support backward-compatible `composition: 'layered'` compositing across `DEFAULT_Z_ORDER`:
 
@@ -58,7 +58,7 @@ The repository uses `pnpm` v12 (`pnpm-workspace.yaml` and `pnpm-lock.yaml`) to o
 1. Default mode (`pnpm run build:studio`) bundles `packages/studio/**` into the zero-runtime-dependency stdio MCP server `scripts/pxs-mcp-studio.mjs`, importing only `node:` builtins so the AGY plugin runs directly with Node.js without installing `node_modules`. It splits workbench code and `vfx-bank.json` out of `preview-card.html`, omits CLI HTTP glue from `studio.html`, and exposes 6 tools (`pxs_preview_rig`, `pxs_open_studio`, `pxs_view_rig_file`, `pxs_read_rig`, `pxs_list_rigs`, and `pxs_save_rig_overrides`).
 2. CLI dist mode (`node scripts/build-studio.ts --cli-dist`, invoked by `pnpm run build`) emits gitignored `packages/studio/dist/cli-studio.html` and `packages/studio/dist/standalone-template.html`. CLI `pxs-gen preview` (both `127.0.0.1` loopback HTTP server and portless `--out-html`) renders this unified Pixel Atelier v2 UI.
 
-The legacy standalone viewer package and old CLI HTML renderer are retired, removing duplicate rig copies (`2.22 MB` down to `1.11 MB` across the 8 shipped bundles) and converging all preview surfaces onto `packages/studio/`. Direct workspace writeback is implemented in `packages/studio/src/slot-overrides-io.ts` with workspace containment, `O_NOFOLLOW`, size caps (`64 KiB`, `1 MiB`, `10 MiB`), and SHA-256 optimistic concurrency.
+The legacy standalone viewer package and old CLI HTML renderer are retired, removing duplicate rig copies (`1.19 MB` total across the 9 shipped bundles, down from `2.22 MB` when 8 bundles were duplicated) and converging all preview surfaces onto `packages/studio/`. Direct workspace writeback is implemented in `packages/studio/src/slot-overrides-io.ts` with workspace containment, `O_NOFOLLOW`, size caps (`64 KiB`, `1 MiB`, `10 MiB`), and SHA-256 optimistic concurrency.
 
 Release automation computes the next version with `scripts/release-version.ts`, updating `package.json` and `.antigravity-plugin/plugin.json` in lockstep. Publishing runs through `pnpm run release:publish` with npm OIDC Trusted Publishing, publishing `pxs-gen` before `@pxs-gen/cli`. `pnpm run release:bootstrap` covers initial local publishing.
 

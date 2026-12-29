@@ -15,6 +15,7 @@ const BUILTIN_IDS = [
   'studio_64_iso8',
   'chibi_32_iso8',
   'heroic_128_pilot',
+  'heroic_256_pilot',
   'quad_pet_64_shiba',
 ] as const;
 
@@ -139,7 +140,7 @@ test('GET and HEAD serve unified cli-studio.html with zero external URLs and 204
   assert.equal(faviconHead.body, '');
 });
 
-test('serves all 8 built-in rigs via /api/rigs/<id> with application/json', async (t) => {
+test('serves all 9 built-in rigs via /api/rigs/<id> with application/json', async (t) => {
   const { server } = await startServer(t);
   const rigs = await fetchManifest(server.port);
   assert.deepEqual(rigs.map((r) => r.id), BUILTIN_IDS);
@@ -224,7 +225,7 @@ test('missing dist and non-loopback host refuse before listening', async (t) => 
   assert.equal(listen.mock.callCount(), 0);
 });
 
-test('GET /api/rigs merges user rigs first with collision-safe IDs followed by 8 built-ins', async (t) => {
+test('GET /api/rigs merges user rigs first with collision-safe IDs followed by 9 built-ins', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'pxs-studio-merge-'));
   const distDir = await makeDist(root);
   const bundlePath = join(root, 'primary.pxsrig');
@@ -245,14 +246,14 @@ test('GET /api/rigs merges user rigs first with collision-safe IDs followed by 8
   });
 
   const rigs = await fetchManifest(server.port);
-  const userRigs = rigs.slice(0, -8);
+  const userRigs = rigs.slice(0, -9);
   assert.equal(userRigs.length, 4);
   assert.deepEqual(userRigs.map((r) => r.label), ['My Primary', 'alpha_user', 'side_chibi_64_mvp', 'beta_user']);
   assert.equal(userRigs[0]!.default, true);
   assert.equal(rigs.filter((r) => r.default === true).length, 1);
   assert.equal(new Set(rigs.map((r) => r.id)).size, rigs.length);
   assert.equal(userRigs[0]!.id, 'side_chibi_64_mvp_user');
-  assert.deepEqual(rigs.slice(-8).map((r) => r.id), BUILTIN_IDS);
+  assert.deepEqual(rigs.slice(-9).map((r) => r.id), BUILTIN_IDS);
 
   for (const entry of userRigs) {
     const detail = await rawRequest(server.port, new URL(entry.data, `http://127.0.0.1:${server.port}`).pathname);

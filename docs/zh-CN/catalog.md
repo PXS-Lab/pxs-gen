@@ -1,10 +1,10 @@
 # 内置目录
 
-本参考文档列出 8 套内置角色、10 个已定义的 `RIG_PROFILES`、`side_chibi_64_mvp` 的 14 个动作、19 个内置 VFX 资产以及 4 种四足物种。所有内置角色均采用 `composition: 'complete'`、24 色装扮、省略 `hairLayers`、显式 `slotSchema` 和 `rle-b64/1` 压缩。
+本参考文档列出 9 套内置角色、12 个已定义的 `RIG_PROFILES`、`side_chibi_64_mvp` 的 14 个动作、19 个内置 VFX 资产以及 4 种四足物种。所有内置角色均采用 `composition: 'complete'`、省略 `hairLayers`、显式 `slotSchema` 和 `rle-b64/1` 压缩（8 套带装扮角色使用 24 色装扮，`heroic_256_pilot` 基于 CC0 细像素灰模以素体模式编译）。
 
 ## 内置角色
 
-基础图条在 `side_chibi_64_mvp` 和 `quad_pet_64_shiba` 上使用 24 色，其余 6 套使用 16 色。字节数列为完整 `rig.json` 文件大小。
+基础图条在 `side_chibi_64_mvp` 和 `quad_pet_64_shiba` 上使用 24 色，其余 6 套带装扮角色使用 16 色，CC0 灰模 `heroic_256_pilot` 使用 8 色。字节数列为完整 `rig.json` 文件大小。
 
 | 角色 ID | Profile | 单元格 | 图层数 | `rle-b64/1` 字节数 | 动作数 | 装扮与装备 | `slotSchema` 插槽 |
 | --- | --- | --- | ---: | ---: | ---: | --- | --- |
@@ -15,14 +15,15 @@
 | `studio_64_iso8` | `studio_64_iso8` | `64x64` | 47 | 159,350 | 1 | `xianxia_robe`、`jade_sword`、`jade_crown` | `weapon_float`、`back`、`head_top` |
 | `chibi_32_iso8` | `chibi_32_iso8` | `32x32` | 47 | 71,362 | 1 | `urban_jacket`、`chibi_wand`、`chibi_beret` | `weapon_float`、`back`、`head_top` |
 | `heroic_128_pilot` | `heroic_128` | `128x128` | 52 | 234,496 | 1 | `paladin_armor`、`paladin_helm_armor`（`full_head`）、`paladin_circlet` | `back`、`head_top` |
+| `heroic_256_pilot` | `heroic_256` | `256x256` | 3 | 83,141 | 1 | 无（CC0 灰模） | `back`、`head_top` |
 | `quad_pet_64_shiba` | `quad_pet_64` | `64x64` | 48 | 141,885 | 1 | `adventure_bandana`、`mini_pack`、`spirit_bell`、`tiny_crown` | `weapon_float`、`back`、`head_top` |
-| **合计** | **8 套角色** |  | **368** | **1,112,297** |  |  |  |
+| **合计** | **9 套角色** |  | **371** | **1,195,438** |  |  |  |
 
 ![side_chibi_64_mvp 14 动作矩阵](../assets/mvp-14-actions-matrix.png)
 
 ## 已定义的 `RIG_PROFILES`
 
-`RIG_PROFILES` 共定义 10 个 profile，其中 `chibi_32` 和 `heroic_128_iso8` 尚未随包提供示例角色。
+`RIG_PROFILES` 共定义 12 个 profile，其中 `chibi_32`、`heroic_128_iso8` 和 `heroic_256_iso8` 尚未随包提供示例角色。
 
 | Profile | 方向模式 | 内置角色 |
 | --- | --- | --- |
@@ -35,6 +36,8 @@
 | `studio_64_iso8` | `iso8`（5 规范方向镜像 8 方向） | `studio_64_iso8` |
 | `heroic_128` | `topdown4`（`S`、`E`、`N`、`W`） | `heroic_128_pilot` |
 | `heroic_128_iso8` | `iso8`（5 规范方向镜像 8 方向） | 无 |
+| `heroic_256` | `topdown4`（`S`、`E`、`N`、`W`） | `heroic_256_pilot` |
+| `heroic_256_iso8` | `iso8`（5 规范方向镜像 8 方向） | 无 |
 | `quad_pet_64` | `quad_iso8`（5 规范方向镜像 8 方向） | `quad_pet_64_shiba` |
 
 ## `side_chibi_64_mvp` 动作清单
@@ -105,7 +108,7 @@
 node -e '
 const fs = require("node:fs");
 const path = require("node:path");
-const rigs = ["side_chibi_64_mvp","cozy_48_pilot","studio_64_pilot","cozy_48_iso8","studio_64_iso8","chibi_32_iso8","heroic_128_pilot","quad_pet_64_shiba"];
+const rigs = ["side_chibi_64_mvp","cozy_48_pilot","studio_64_pilot","cozy_48_iso8","studio_64_iso8","chibi_32_iso8","heroic_128_pilot","heroic_256_pilot","quad_pet_64_shiba"];
 const countLayers = (o) => {
 	if (!o || typeof o !== "object") return 0;
 	if (typeof o.indices === "string" && typeof o.width === "number" && typeof o.height === "number") return 1;

@@ -28,7 +28,7 @@
 
 - 《[运行时 API](./runtime-api.md)》记录 3 个包入口、加载器、`createRigPlayer`、`mountRig`、`RigController`、`drawRigFrame`、`<pxs-rig>` 的 19 个 HTML 特性、实例属性、方法与事件、`resolveSlotSchema`、`evaluateActionAvailability` 以及 `PROFILE_DIRECTIONS`。
 - 《[CLI 参考](./cli-reference.md)》记录 `@pxs-gen/cli`（`pxs-gen`）的全部命令、参数、退出码和 10 种导出格式。
-- 《[内置目录](./catalog.md)》记录 8 套内置角色、10 个 `RIG_PROFILES`、`side_chibi_64_mvp` 的 14 个动作、19 个 VFX 资产、4 种四足物种，以及重新计算统计值的命令。
+- 《[内置目录](./catalog.md)》记录 9 套内置角色、12 个 `RIG_PROFILES`、`side_chibi_64_mvp` 的 14 个动作、19 个 VFX 资产、4 种四足物种，以及重新计算统计值的命令。
 
 ## 原理说明
 

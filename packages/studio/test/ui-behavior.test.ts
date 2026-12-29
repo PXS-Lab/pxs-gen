@@ -70,7 +70,7 @@ import { computeThumbnailFit, renderRigThumbnailCanvas, renderRigThumbnailDataUr
 import { buildCodeSnippets, buildRelativeRigPath, buildRigSourceRef, createCodeDrawer } from '../src/ui/code-drawer.ts';
 import { buildDetailsModel, buildDetailsSpecs } from '../src/ui/details.ts';
 import { buildRefineMessage, createRefineComposer } from '../src/ui/refine.ts';
-import { MODULAR_RECIPE_SPECS, PIPELINE_SPECS, STARTER_TEMPLATE_SPECS } from '../src/ui/hub-data.ts';
+import { MODULAR_RECIPE_SPECS, PIPELINE_SPECS, STARTER_DIRECTION_GROUPS, STARTER_TEMPLATE_SPECS } from '../src/ui/hub-data.ts';
 import { createPlayController } from '../src/ui/play-controller.ts';
 import { loadBuiltinVfxBank, loadRigSource, parseBuiltinRigRef } from '../src/rig-source.ts';
 import { loadRig as loadRuntimeRig } from '../../runtime/src/loaders.ts';
@@ -2255,6 +2255,7 @@ test('decodeBase64 helpers round-trip bytes and UTF-8 text with an optional size
 
 const SHIBA_RIG_PATH = join(REPO_ROOT, 'packages', 'pipeline', 'rigs', 'quad_pet_64_shiba', 'rig.json');
 const PILOT_RIG_PATH = join(REPO_ROOT, 'packages', 'pipeline', 'rigs', 'heroic_128_pilot', 'rig.json');
+const HEROIC_256_RIG_PATH = join(REPO_ROOT, 'packages', 'pipeline', 'rigs', 'heroic_256_pilot', 'rig.json');
 const MVP_ASSET_RIG_PATH = join(REPO_ROOT, 'packages', 'pipeline', 'rigs', 'side_chibi_64_mvp', 'rig.json');
 
 test('shared i18n resolves hostContext.locale -> navigator.languages[0]/navigator.language and zh* maps to zh-CN', () => {
@@ -3191,7 +3192,19 @@ test('Global Hub (data-mode="global") renders 4 skills, 19 live VFX, 8 templates
   assert.equal(elements.get('hub-modular-grid')!.children.length, 2, '2 modular 64x64 recipe cards');
   assert.equal(elements.get('hub-skills-grid')!.children.length, 4, '4 skill quick cards');
   assert.equal(elements.get('hub-vfx-grid')!.children.length, 19, '19 live animated VFX cards');
-  assert.equal(elements.get('hub-tmpl-grid')!.children.length, 8, '8 starter template cards');
+  const tmplGroups = elements.get('hub-tmpl-grid')!.children;
+  assert.deepEqual(
+    tmplGroups.map((el) => el.getAttribute('data-template-group')),
+    ['side2', 'dir4', 'dir8'],
+    '3 direction-mode starter template groups',
+  );
+  assert.deepEqual(
+    tmplGroups.map((grp) => findAllInTree(grp, (el) => Boolean(el.getAttribute('data-template-id'))).length),
+    [1, 4, 4],
+    'starter cards grouped as 1 side2 + 4 dir4 + 4 dir8',
+  );
+  const allTmplCards = findAllInTree(elements.get('hub-tmpl-grid')!, (el) => Boolean(el.getAttribute('data-template-id')));
+  assert.equal(allTmplCards.length, 9, '9 starter template cards');
   assert.equal(elements.get('hub-actions-list')!.children.length, 14, '14 action category rows');
   assert.equal(elements.get('hub-luts-list')!.children.length, 4, '4 shared LUT swatch strips');
   assert.equal(requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_list_rigs').length, 0, 'global never scans workspace rigs');
@@ -3230,7 +3243,8 @@ test('Global Hub (data-mode="global") renders 4 skills, 19 live VFX, 8 templates
   assert.equal(elements.get('vfx-modal')!.hidden, true, 'Esc closes VFX modal');
 
   // Starter template modal + reference badge + Prompt/CLI copy
-  elements.get('hub-tmpl-grid')!.children[0]!.dispatch('click');
+  const firstTmplCard = findAllInTree(elements.get('hub-tmpl-grid')!, (el) => Boolean(el.getAttribute('data-template-id')))[0]!;
+  firstTmplCard.dispatch('click');
   assert.equal(elements.get('tmpl-modal')!.hidden, false, 'template preview modal opens');
   assert.equal(elements.get('tmpl-modal-badge')!.textContent, 'Starter reference');
   assert.match(elements.get('tmpl-modal-cli')!.textContent, /^npx -y @pxs-gen\/cli rig starter --id [a-z0-9_]+ --out public\/rigs\/[a-z0-9_]+ --with-vfx$/);
@@ -3247,6 +3261,11 @@ test('Global Hub (data-mode="global") renders 4 skills, 19 live VFX, 8 templates
   harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'zh-CN' } });
   await harness.flush();
   assert.equal(elements.get('hub-title')!.textContent, 'PXS 全局工具箱');
+  assert.deepEqual(
+    findAllInTree(elements.get('hub-tmpl-grid')!, (el) => el.className === 'hub-tmpl-group-title').map((el) => el.textContent),
+    ['横版两向', '四向', '八向'],
+    'zh-CN group headings match side2 / dir4 / dir8',
+  );
   harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'aux_pane' } });
   await harness.flush();
   assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane');
@@ -4105,7 +4124,7 @@ test('T7 workspace <dir>/rig.json library rows show distinct friendly labels wit
 
   const rigRoot = join(REPO_ROOT, 'packages', 'pipeline', 'rigs');
   const names = readdirSync(rigRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !entry.name.startsWith('.')).map((entry) => entry.name).sort();
-  assert.equal(names.length, 8);
+  assert.equal(names.length, 9);
   const workspaceRigs = names.map((name) => ({ id: name, path: `packages/pipeline/rigs/${name}/rig.json` }));
   const harness = await runStudio({
     hostContext: { displayMode: 'aux_pane', theme: 'dark' },
@@ -4129,12 +4148,12 @@ test('T7 workspace <dir>/rig.json library rows show distinct friendly labels wit
 
   harness.elements.get('rig-switcher-btn')!.dispatch('click');
   const rows = findAllInTree(harness.elements.get('rig-switcher-menu')!, (el) => el.tagName === 'BUTTON' && Boolean(el.getAttribute('data-rig-key')?.startsWith('path:')));
-  assert.equal(rows.length, 8, 'workspace switcher renders 8 rig rows');
+  assert.equal(rows.length, 9, 'workspace switcher renders 9 rig rows');
   const labels = rows.map((btn) => {
     const nameSpan = btn.children.find((child) => child.className.includes('rig-item-name'))!;
     return nameSpan.textContent;
   });
-  assert.equal(new Set(labels).size, 8, `all 8 workspace labels must be distinct, got ${JSON.stringify(labels)}`);
+  assert.equal(new Set(labels).size, 9, `all 9 workspace labels must be distinct, got ${JSON.stringify(labels)}`);
   for (let i = 0; i < rows.length; i++) {
     const label = labels[i]!;
     assert.notEqual(label, 'rig.json');
@@ -4793,7 +4812,13 @@ function assertStudioGlobalLayout(harness: Harness): void {
   assert.equal(isElementShown(elements.get('copilot-footer')!), false, 'global has no chat footer');
   assert.equal(elements.get('hub-skills-grid')!.children.length, 4);
   assert.equal(elements.get('hub-vfx-grid')!.children.length, 19);
-  assert.equal(elements.get('hub-tmpl-grid')!.children.length, 8);
+  const tmplGroups = elements.get('hub-tmpl-grid')!.children;
+  assert.equal(tmplGroups.length, 3);
+  assert.deepEqual(
+    tmplGroups.map((el) => el.getAttribute('data-template-group')),
+    ['side2', 'dir4', 'dir8'],
+  );
+  assert.equal(findAllInTree(elements.get('hub-tmpl-grid')!, (el) => Boolean(el.getAttribute('data-template-id'))).length, 9);
 }
 
 test('studio omitted displayMode falls back to global at >=800px viewport', async () => {
@@ -6082,7 +6107,8 @@ test('inlined VFX bank in file-viewer.html and MCP loadBuiltinVfxBank are pixel-
 test('dual-pipeline hub data specs, modular playtest launch, back-to-hub return, and pipeline details row', async () => {
   assert.equal(PIPELINE_SPECS.length, 2);
   assert.equal(MODULAR_RECIPE_SPECS.length, 2);
-  assert.equal(STARTER_TEMPLATE_SPECS.length, 8);
+  assert.equal(STARTER_DIRECTION_GROUPS.length, 3);
+  assert.equal(STARTER_TEMPLATE_SPECS.length, 9);
   for (const spec of STARTER_TEMPLATE_SPECS) {
     assert.ok(!spec.cliCommand.includes('--profile'), `${spec.id} cliCommand must not use --profile`);
     assert.equal(
@@ -6149,6 +6175,58 @@ test('dual-pipeline hub data specs, modular playtest launch, back-to-hub return,
   await harness.flush();
   assert.equal(elements.get('back-to-hub')!.hidden, true);
   assert.equal(elements.get('stage')!.getAttribute('data-play'), 'false');
+});
+
+test('Global Hub heroic_256_pilot lives in dir4 group, downscales cleanly in card & modal, and opens in Workbench Play Mode', async () => {
+  const heroic256Rig = loadRig(HEROIC_256_RIG_PATH);
+  const harness = await runStudio({
+    rig: heroic256Rig,
+    innerWidth: 1200,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'global', theme: 'dark', locale: 'en-US' },
+    workspaceRigs: [],
+    builtinRigs: [{ id: 'heroic_256_pilot', label: 'Heroic 256' }],
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig' && asRecord(params.arguments).rigId === 'heroic_256_pilot') {
+        return {
+          result: {
+            content: [{ type: 'text', text: 'ok' }],
+            structuredContent: {
+              rig: heroic256Rig,
+              source: { kind: 'builtin', id: 'heroic_256_pilot', label: 'Heroic 256' },
+            },
+          },
+        };
+      }
+      return undefined;
+    },
+  });
+  await harness.flush();
+  const { elements } = harness;
+
+  const dir4Group = elements.get('hub-tmpl-grid')!.children.find((el) => el.getAttribute('data-template-group') === 'dir4')!;
+  assert.ok(dir4Group, 'dir4 group container must exist');
+  const h256Card = findAllInTree(dir4Group, (el) => el.getAttribute('data-template-id') === 'heroic_256_pilot')[0]!;
+  assert.ok(h256Card, 'heroic_256_pilot card must live inside dir4 group');
+
+  const cardCanvas = findAllInTree(h256Card, (el) => el.tagName === 'CANVAS')[0]! as unknown as { width: number; height: number };
+  assert.equal(cardCanvas.width, 84, '256x256 card canvas fits 96x84 target box at 84x84');
+  assert.equal(cardCanvas.height, 84, '256x256 card canvas fits 96x84 target box at 84x84');
+
+  h256Card.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('tmpl-modal')!.hidden, false);
+  assert.match(elements.get('tmpl-modal-caps')!.textContent, /256×296/);
+  assert.match(elements.get('tmpl-modal-cli')!.textContent, /rig starter --id heroic_256_pilot --out public\/rigs\/heroic_256_pilot --with-vfx/);
+  const modalCanvas = elements.get('tmpl-modal-canvas')! as unknown as { width: number; height: number };
+  assert.equal(modalCanvas.width, 140, '256x256 modal canvas fits 160x140 target box at 140x140');
+  assert.equal(modalCanvas.height, 140, '256x256 modal canvas fits 160x140 target box at 140x140');
+
+  elements.get('tmpl-open-wb')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane');
+  assert.equal(elements.get('back-to-hub')!.hidden, false);
+  assert.equal(elements.get('stage')!.getAttribute('data-play'), 'true');
 });
 
 test('L3 QC-02/QC-03: Hub playtest resists focusPath override and cancels stale load on back-to-hub', async () => {
