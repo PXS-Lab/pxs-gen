@@ -429,11 +429,21 @@ async function loadViews(): Promise<{ previewCard: string; studio: string; fileV
 }
 
 class StubClassList {
-  toggle(): void {}
-  add(): void {}
-  remove(): void {}
-  contains(): boolean {
-    return false;
+  private readonly names = new Set<string>();
+  toggle(name: string, force?: boolean): boolean {
+    const add = force === undefined ? !this.names.has(name) : Boolean(force);
+    if (add) this.names.add(name);
+    else this.names.delete(name);
+    return add;
+  }
+  add(...names: string[]): void {
+    for (const name of names) this.names.add(name);
+  }
+  remove(...names: string[]): void {
+    for (const name of names) this.names.delete(name);
+  }
+  contains(name: string): boolean {
+    return this.names.has(name);
   }
 }
 
@@ -649,6 +659,7 @@ interface Harness {
   dispatchWindow: (type: string, event?: Record<string, unknown>) => void;
   flush: () => Promise<void>;
   flushRaf: (steps?: number) => void;
+  flushTimers: () => void;
   rafPending: () => number;
   context: vm.Context;
 }
@@ -841,6 +852,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
   };
 
   const rafQueue: Array<{ id: number; cb: (timestamp: number) => void }> = [];
+  const timers: Array<{ id: number; cb: () => void; ms: number }> = [];
   const clipboard: string[] = [];
   let rafId = 1;
   let timeoutId = 1;
@@ -860,10 +872,15 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
       const index = rafQueue.findIndex((entry) => entry.id === id);
       if (index !== -1) rafQueue.splice(index, 1);
     },
-    setTimeout() {
-      return timeoutId++;
+    setTimeout(cb: () => void, ms = 0) {
+      const id = timeoutId++;
+      if (typeof cb === 'function') timers.push({ id, cb, ms });
+      return id;
     },
-    clearTimeout() {},
+    clearTimeout(id: number) {
+      const index = timers.findIndex((entry) => entry.id === id);
+      if (index !== -1) timers.splice(index, 1);
+    },
     ResizeObserver: class {
       observe(): void {}
       disconnect(): void {}
@@ -902,6 +919,11 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     }
   }
 
+  function flushTimers(): void {
+    const batch = timers.splice(0);
+    for (const entry of batch) entry.cb();
+  }
+
   return {
     elements,
     posted,
@@ -915,18 +937,24 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     dispatchWindow,
     flush,
     flushRaf,
+    flushTimers,
     rafPending: () => rafQueue.length,
     context,
   };
 }
 
-async function runPreview(options: HarnessHostOptions & { rig?: RigBundle } = {}): Promise<Harness> {
+async function runPreview(options: HarnessHostOptions & { rig?: RigBundle; deliverToolResult?: boolean } = {}): Promise<Harness> {
   const views = await loadViews();
   const harness = await runView(views.previewCard, {
     rig: loadRig(SIDE_CHIBI_RIG_PATH),
     ...options,
   });
   await harness.flush();
+  if (options.deliverToolResult !== false) {
+    const source = options.source || { kind: 'builtin', id: (options.rig && options.rig.id) || 'side_chibi_64_mvp' };
+    harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { source } } });
+    await harness.flush();
+  }
   return harness;
 }
 
@@ -6498,4 +6526,220 @@ test('Global Hub shows workspace project rigs from tool-result, filters builtin 
     requestParams(harness, 'tools/call').some((p) => p.name === 'pxs_read_rig' && asRecord(p.arguments).path === '.pxs-gen/silver_idol/rig.json'),
     'opening workspace card loads fresh rig bundle by workspace path',
   );
+});
+
+test('preview-card waits for async tool-input/tool-result after ui/initialize and loads workspace rig once', async () => {
+  const workspacePath = '.pxs-gen/silver_idol_armor_2/silver_idol_armor_2.pxsrig';
+  const workspaceRig = { ...loadRig(STUDIO_PILOT_RIG_PATH), id: 'silver_idol_armor_2' } as RigBundle;
+  const harness = await runPreview({
+    deliverToolResult: false,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'inline', locale: 'en-US' },
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig') {
+        const args = asRecord(params.arguments);
+        if (args.path === workspacePath) {
+          return {
+            result: {
+              content: [{ type: 'text', text: 'ok' }],
+              structuredContent: {
+                rig: workspaceRig,
+                source: { kind: 'path', id: 'silver_idol_armor_2', path: workspacePath },
+              },
+            },
+          };
+        }
+      }
+      return undefined;
+    },
+  });
+  const readCallsBefore = () => requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_read_rig');
+  assert.equal(readCallsBefore().length, 0, 'must not fall back to default rig immediately after ui/initialize');
+
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-input',
+    params: { arguments: { path: workspacePath } },
+  });
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: { structuredContent: { source: { kind: 'path', id: 'silver_idol_armor_2', path: workspacePath } } },
+  });
+  await harness.flush();
+
+  const calls = readCallsBefore();
+  assert.equal(calls.length, 1, 'matching tool-input and tool-result trigger exactly one pxs_read_rig call');
+  assert.deepEqual({ ...asRecord(calls[0]!.arguments) }, { path: workspacePath });
+  assert.equal(harness.elements.get('rig-title')!.textContent, 'Silver Idol Armor 2');
+  harness.elements.get('code-toggle')!.dispatch('click');
+  assert.equal(harness.elements.get('code-path')!.textContent, `./${workspacePath}`);
+});
+
+test('preview-card deduplicates leading ./ in tool-input path against resolved tool-result source', async () => {
+  const workspacePath = '.pxs-gen/silver_idol_armor_2/silver_idol_armor_2.pxsrig';
+  const workspaceRig = { ...loadRig(STUDIO_PILOT_RIG_PATH), id: 'silver_idol_armor_2' } as RigBundle;
+  const harness = await runPreview({
+    deliverToolResult: false,
+    hostContext: { displayMode: 'inline', locale: 'en-US' },
+    rig: workspaceRig,
+    source: { kind: 'path', id: 'silver_idol_armor_2', path: workspacePath },
+  });
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-input',
+    params: { arguments: { path: `./${workspacePath}` } },
+  });
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: { structuredContent: { source: { kind: 'path', id: 'silver_idol_armor_2', path: workspacePath } } },
+  });
+  await harness.flush();
+
+  const calls = requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_read_rig');
+  assert.equal(calls.length, 1, 'leading ./ normalization prevents duplicate pxs_read_rig requests');
+  assert.equal(harness.elements.get('rig-title')!.textContent, 'Silver Idol Armor 2');
+});
+
+test('preview-card late tool-result supersedes in-flight 1200ms default fallback', async () => {
+  const workspacePath = '.pxs-gen/silver_idol_armor_2/silver_idol_armor_2.pxsrig';
+  const defaultRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const workspaceRig = { ...loadRig(STUDIO_PILOT_RIG_PATH), id: 'silver_idol_armor_2' } as RigBundle;
+  const harness = await runPreview({
+    deliverToolResult: false,
+    hostContext: { displayMode: 'inline', locale: 'en-US' },
+    holdRequest(method, params) {
+      return method === 'tools/call'
+        && params.name === 'pxs_read_rig'
+        && asRecord(params.arguments).rigId === 'side_chibi_64_mvp';
+    },
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig' && asRecord(params.arguments).path === workspacePath) {
+        return {
+          result: {
+            content: [{ type: 'text', text: 'ok' }],
+            structuredContent: {
+              rig: workspaceRig,
+              source: { kind: 'path', id: 'silver_idol_armor_2', path: workspacePath },
+            },
+          },
+        };
+      }
+      return undefined;
+    },
+  });
+  harness.flushTimers();
+  await harness.flush();
+
+  const staleReq = harness.posted.find(
+    (entry) => entry.message.method === 'tools/call'
+      && asRecord(entry.message.params).name === 'pxs_read_rig'
+      && asRecord(asRecord(entry.message.params).arguments).rigId === 'side_chibi_64_mvp',
+  );
+  assert.ok(staleReq, 'fallback timer dispatches default rig request after 1200ms');
+
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: { structuredContent: { source: { kind: 'path', id: 'silver_idol_armor_2', path: workspacePath } } },
+  });
+  await harness.flush();
+  assert.equal(harness.elements.get('rig-title')!.textContent, 'Silver Idol Armor 2');
+
+  // Resolve the superseded fallback request afterwards and confirm it is ignored.
+  harness.deliver({
+    jsonrpc: '2.0',
+    id: staleReq!.message.id,
+    result: {
+      content: [{ type: 'text', text: 'ok' }],
+      structuredContent: {
+        rig: defaultRig,
+        source: { kind: 'builtin', id: 'side_chibi_64_mvp' },
+      },
+    },
+  });
+  await harness.flush();
+  assert.equal(harness.elements.get('rig-title')!.textContent, 'Silver Idol Armor 2');
+  harness.elements.get('code-toggle')!.dispatch('click');
+  assert.equal(harness.elements.get('code-path')!.textContent, `./${workspacePath}`);
+});
+
+test('preview-card surfaces tool-result isError without falling back to default rig', async () => {
+  const harness = await runPreview({
+    deliverToolResult: false,
+    hostContext: { displayMode: 'inline', locale: 'en-US' },
+  });
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: {
+      isError: true,
+      content: [{ type: 'text', text: 'ERROR NOT_FOUND: rig file not found' }],
+      structuredContent: { error: { code: 'NOT_FOUND', message: 'rig file not found' } },
+    },
+  });
+  harness.flushTimers();
+  await harness.flush();
+
+  const status = harness.elements.get('status')!;
+  assert.equal(status.classList.contains('error'), true);
+  assert.match(status.textContent, /NOT_FOUND|rig file not found/);
+  assert.equal(
+    requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_read_rig').length,
+    0,
+    'tool-result isError must not trigger default rig fallback',
+  );
+});
+
+test('preview-card loads default rig only after 1200ms fallback when no host notifications arrive', async () => {
+  const harness = await runPreview({
+    deliverToolResult: false,
+    hostContext: { displayMode: 'inline', locale: 'en-US' },
+  });
+  assert.equal(requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_read_rig').length, 0);
+  harness.flushTimers();
+  await harness.flush();
+
+  const calls = requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_read_rig');
+  assert.equal(calls.length, 1);
+  assert.deepEqual({ ...asRecord(calls[0]!.arguments) }, { rigId: 'side_chibi_64_mvp' });
+  assert.equal(harness.elements.get('rig-title')!.textContent, 'Side Chibi 64 Mvp');
+});
+
+test('preview-card honors tool-input delivered before ui/initialize resolves', async () => {
+  const workspacePath = '.pxs-gen/silver_idol_armor_2/silver_idol_armor_2.pxsrig';
+  const workspaceRig = { ...loadRig(STUDIO_PILOT_RIG_PATH), id: 'silver_idol_armor_2' } as RigBundle;
+  const views = await loadViews();
+  const harness = await runView(views.previewCard, {
+    rig: workspaceRig,
+    source: { kind: 'path', id: 'silver_idol_armor_2', path: workspacePath },
+    holdRequest: (method) => method === 'ui/initialize',
+  });
+  const initReq = harness.posted.find((entry) => entry.message.method === 'ui/initialize');
+  assert.ok(initReq, 'expected ui/initialize request');
+
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-input',
+    params: { arguments: { path: workspacePath } },
+  });
+  await harness.flush();
+  assert.equal(requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_read_rig').length, 0);
+
+  harness.deliver({
+    jsonrpc: '2.0',
+    id: initReq!.message.id,
+    result: {
+      protocolVersion: '2026-01-26',
+      hostCapabilities: { message: { text: {} } },
+      hostContext: { displayMode: 'inline', locale: 'en-US' },
+    },
+  });
+  await harness.flush();
+
+  const calls = requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_read_rig');
+  assert.equal(calls.length, 1);
+  assert.deepEqual({ ...asRecord(calls[0]!.arguments) }, { path: workspacePath });
+  assert.equal(harness.elements.get('rig-title')!.textContent, 'Silver Idol Armor 2');
 });
