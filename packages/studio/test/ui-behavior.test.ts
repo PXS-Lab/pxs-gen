@@ -6210,8 +6210,8 @@ test('Global Hub heroic_256_pilot lives in dir4 group, downscales cleanly in car
   assert.ok(h256Card, 'heroic_256_pilot card must live inside dir4 group');
 
   const cardCanvas = findAllInTree(h256Card, (el) => el.tagName === 'CANVAS')[0]! as unknown as { width: number; height: number };
-  assert.equal(cardCanvas.width, 128, '256x256 card canvas downscales to 128x128');
-  assert.equal(cardCanvas.height, 128, '256x256 card canvas downscales to 128x128');
+  assert.equal(cardCanvas.width, 84, '256x256 card canvas fits 96x84 target box at 84x84');
+  assert.equal(cardCanvas.height, 84, '256x256 card canvas fits 96x84 target box at 84x84');
 
   h256Card.dispatch('click');
   await harness.flush();
@@ -6219,8 +6219,8 @@ test('Global Hub heroic_256_pilot lives in dir4 group, downscales cleanly in car
   assert.match(elements.get('tmpl-modal-caps')!.textContent, /256×296/);
   assert.match(elements.get('tmpl-modal-cli')!.textContent, /rig starter --id heroic_256_pilot --out public\/rigs\/heroic_256_pilot --with-vfx/);
   const modalCanvas = elements.get('tmpl-modal-canvas')! as unknown as { width: number; height: number };
-  assert.equal(modalCanvas.width, 160, '256x256 modal canvas downscales to 160x160');
-  assert.equal(modalCanvas.height, 160, '256x256 modal canvas downscales to 160x160');
+  assert.equal(modalCanvas.width, 140, '256x256 modal canvas fits 160x140 target box at 140x140');
+  assert.equal(modalCanvas.height, 140, '256x256 modal canvas fits 160x140 target box at 140x140');
 
   elements.get('tmpl-open-wb')!.dispatch('click');
   await harness.flush();

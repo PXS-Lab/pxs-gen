@@ -4,7 +4,7 @@
 
 ## 内置角色
 
-基础图条在 `side_chibi_64_mvp` 和 `quad_pet_64_shiba` 上使用 24 色，其余 6 套使用 16 色。字节数列为完整 `rig.json` 文件大小。
+基础图条在 `side_chibi_64_mvp` 和 `quad_pet_64_shiba` 上使用 24 色，其余 6 套带装扮角色使用 16 色，CC0 灰模 `heroic_256_pilot` 使用 8 色。字节数列为完整 `rig.json` 文件大小。
 
 | 角色 ID | Profile | 单元格 | 图层数 | `rle-b64/1` 字节数 | 动作数 | 装扮与装备 | `slotSchema` 插槽 |
 | --- | --- | --- | ---: | ---: | ---: | --- | --- |

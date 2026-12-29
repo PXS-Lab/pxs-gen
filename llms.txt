@@ -14,7 +14,7 @@ Requires Node `>= 22.18.0` and `pnpm` v12. Two lockstep npm packages ship from t
 - [Character Studio](docs/character-studio.md): How-to guide for the loopback studio server, `.pxsrig` loading, `--slots-file` calibration, and portless HTML export.
 - [Runtime API](docs/runtime-api.md): Reference for package exports, loaders, `createRigPlayer`, `mountRig`, `<pxs-rig>`, slot schemas, and action availability.
 - [CLI reference](docs/cli-reference.md): Reference for all `@pxs-gen/cli` commands, flags, exit codes, and 10 export formats.
-- [Catalog](docs/catalog.md): Reference for the 8 shipped rigs, 12 `RIG_PROFILES`, 14 actions on `side_chibi_64_mvp`, 19 VFX assets, and 4 quadruped species.
+- [Catalog](docs/catalog.md): Reference for the 9 shipped rigs, 12 `RIG_PROFILES`, 14 actions on `side_chibi_64_mvp`, 19 VFX assets, and 4 quadruped species.
 - [Architecture](docs/architecture.md): Explanation of `complete` versus `layered` `Z0` to `Z8` compositing, codecs, slot suppression, VFX binding, and releases.
 
 ## Agent Skills
@@ -50,7 +50,7 @@ Requires Node `>= 22.18.0` and `pnpm` v12. Two lockstep npm packages ship from t
 ## Examples
 
 - [Rig Canvas 2D demo README](examples/rig-canvas2d/README.md): Setup, controls, and codec parity hooks for the 8-rig import-map viewer.
-- [Rig Canvas 2D demo page](examples/rig-canvas2d/index.html): Standalone HTML demo mounting `<pxs-rig>` across all 8 shipped rigs.
+- [Rig Canvas 2D demo page](examples/rig-canvas2d/index.html): Standalone HTML demo mounting `<pxs-rig>` across all 9 shipped rigs.
 - [Game loop Canvas 2D demo README](examples/game-loop-canvas2d/README.md): Key bindings, intent mapping, and one-shot rules for the playable prototype.
 - [Game loop Canvas 2D demo script](examples/game-loop-canvas2d/main.js): Playable loop wiring WASD movement, `Space` one-shots, `1` to `4` LUTs, and `E` weapon toggling.
 

@@ -4,7 +4,7 @@ This reference lists the 9 shipped character rigs, 12 defined `RIG_PROFILES`, th
 
 ## Shipped rigs
 
-Base strips use 24 colors on `side_chibi_64_mvp` and `quad_pet_64_shiba`, and 16 colors on the other 6 rigs. Byte counts represent the full `rig.json` file size.
+Base strips use 24 colors on `side_chibi_64_mvp` and `quad_pet_64_shiba`, 16 colors on the other 6 outfitted rigs, and 8 colors on the CC0 `heroic_256_pilot` mannequin. Byte counts represent the full `rig.json` file size.
 
 | Rig ID | Profile | Cell | Layers | `rle-b64/1` bytes | Actions | Outfits and gear | `slotSchema` sockets |
 | --- | --- | --- | ---: | ---: | ---: | --- | --- |

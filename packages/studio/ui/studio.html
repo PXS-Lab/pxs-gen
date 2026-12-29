@@ -480,8 +480,7 @@
     if (!c || !f || !c.getContext) return;
     const fw = Math.max(1, f.width), fh = Math.max(1, f.height);
     const up = Math.floor(Math.min(tw / fw, th / fh));
-    const maxDim = Math.max(tw, th, 128);
-    const sc = force || (up >= 1 ? Math.min(4, up) : Math.min(1, maxDim / Math.max(fw, fh)));
+    const sc = force || (up >= 1 ? Math.min(4, up) : Math.min(1, tw / fw, th / fh));
     const dw = Math.max(1, Math.round(fw * sc)), dh = Math.max(1, Math.round(fh * sc));
     if (c.width !== dw) c.width = dw; if (c.height !== dh) c.height = dh;
     const ctx = c.getContext('2d');
