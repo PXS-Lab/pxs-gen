@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.2.5] - 2026-12-29
+
+### Features
+
+- **pipeline,studio,docs:** Add heroic_256_pilot starter and group Global Hub templates by direction ([#151](https://github.com/PXS-Lab/pxs-gen/pull/151)) ([`b2ae9c7`](https://github.com/PXS-Lab/pxs-gen/commit/b2ae9c71391828f42c3df47ba2b2f0bbcea71c1d))
+
 ## [0.2.4] - 2026-12-29
 
 ### Features
