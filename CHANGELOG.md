@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.2.6] - 2026-12-29
+
+### Features
+
+- **studio:** Split Global Hub into Global and Your Project tabs ([#153](https://github.com/PXS-Lab/pxs-gen/pull/153)) ([`4a8c6f1`](https://github.com/PXS-Lab/pxs-gen/commit/4a8c6f11e06d97dcfd056e09e8a9b7e4de8cd3b5))
+
 ## [0.2.5] - 2026-12-29
 
 ### Features
