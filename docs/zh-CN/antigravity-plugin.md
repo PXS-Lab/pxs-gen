@@ -64,7 +64,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ### 双管线 PXS 全局工具箱（`pxs_open_studio`）
 
-当 `displayMode` 为 `global` 或 `fullscreen`，或 `viewportWidth >= 800` 且无聊天能力，或未指定 `displayMode` 且 `viewportWidth >= 800` 时，`pxs_open_studio` 会进入双管线 PXS 全局工具箱（`data-mode="global"`）。它在空工作区下也可正常使用，展示以下内容。
+当 `displayMode` 为 `global` 或 `fullscreen`，或 `viewportWidth >= 800` 且无聊天能力，或未指定 `displayMode` 且 `viewportWidth >= 800` 时，`pxs_open_studio` 会进入双管线 PXS 全局工具箱（`data-mode="global"`）。顶部提供两个标签页：默认打开**全局资产**（跨项目共享资产与技能），右侧**当前项目**用于浏览当前仓库发现的角色资产。它在空工作区下也可正常使用，展示以下内容。
 
 ![AGY Desktop App 中运行的中文版 PXS 全局工具箱](../assets/studio-global-hub-live-zh.png)
 

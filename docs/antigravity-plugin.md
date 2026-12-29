@@ -64,7 +64,7 @@ The inline card renders a `346px` preview without embedding `vfx-bank.json` or t
 
 ### Dual-Pipeline Global Hub (`pxs_open_studio`)
 
-`pxs_open_studio` routes to the Dual-Pipeline Global Hub (`data-mode="global"`) when `displayMode` is `global` or `fullscreen`, when `viewportWidth >= 800` and chat messaging is unavailable, or when `displayMode` is omitted and `viewportWidth >= 800`. Global Hub works in empty workspaces and displays:
+`pxs_open_studio` routes to the Dual-Pipeline Global Hub (`data-mode="global"`) when `displayMode` is `global` or `fullscreen`, when `viewportWidth >= 800` and chat messaging is unavailable, or when `displayMode` is omitted and `viewportWidth >= 800`. The Hub is split into two top-level tabs — **Global Hub** (default) for cross-project shared assets and **Your Project** (right tab) for rigs discovered in the active workspace — and works in empty workspaces:
 
 ![Dark-theme PXS Studio Global Hub displaying 4 skills and 19 live VFX previews](./assets/studio-global-hub-en.png)
 

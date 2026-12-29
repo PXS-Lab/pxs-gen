@@ -48,6 +48,17 @@
   .hub-title { font-size: 14px; font-weight: 600; white-space: nowrap; }
   .hub-ver { padding: 0 6px; height: 20px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); font-size: 10.5px; display: inline-flex; align-items: center; flex-shrink: 0; }
   .hub-subtitle { font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hub-tabbar { flex: 0 0 auto; background: var(--shell); border-bottom: 1px solid var(--line); padding: 0 24px; }
+  .hub-tabs { display: flex; align-items: center; gap: 4px; max-width: 1240px; width: 100%; margin: 0 auto; }
+  .hub-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--ink-2); font-size: 12.5px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: color var(--dur-btn) var(--ease), border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease); }
+  .hub-tab:hover { color: var(--ink); }
+  .hub-tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+  .hub-tab-count { height: 18px; min-width: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+  .hub-tab[aria-selected="true"] .hub-tab-count { background: var(--accent-soft); border-color: var(--accent-ring); color: var(--accent); }
+  .hub-panel { display: flex; flex-direction: column; gap: 24px; width: 100%; }
+  .hub-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 24px; border-radius: var(--r-md); background: var(--surface); border: 1px dashed var(--line-strong); color: var(--ink); }
+  .hub-empty-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .hub-empty-desc { margin: 0; font-size: 11.5px; color: var(--ink-2); max-width: 560px; line-height: 1.5; }
   .hub-view { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px 24px 28px; display: flex; flex-direction: column; gap: 24px; background: var(--canvas); }
   .hub-sec { display: flex; flex-direction: column; gap: 12px; max-width: 1240px; width: 100%; margin: 0 auto; }
   .hub-sec-head, .hub-modal-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -278,14 +289,35 @@
     </nav>
   </div>
 
+  <nav id="hub-tabbar" class="hub-tabbar" hidden>
+    <div id="hub-tabs" class="hub-tabs" role="tablist">
+      <button id="hub-tab-global" type="button" class="hub-tab" role="tab" data-hub-tab="global" aria-controls="hub-panel-global" aria-selected="true" tabindex="0"><span id="hub-tab-global-label"></span></button>
+      <button id="hub-tab-workspace" type="button" class="hub-tab" role="tab" data-hub-tab="workspace" aria-controls="hub-panel-workspace" aria-selected="false" tabindex="-1"><span id="hub-tab-workspace-label"></span><span id="hub-tab-workspace-count" class="hub-tab-count pxs-mono" translate="no" hidden>0</span></button>
+    </div>
+  </nav>
+
   <section id="hub" class="hub-view" hidden>
-    <div id="hub-workspace-section" class="hub-sec" hidden><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-workspace-title"></h2><span id="hub-workspace-desc" class="hub-sec-desc"></span></div></div><div id="hub-workspace-grid" class="hub-tmpl-grid"></div></div>
-    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-pipelines-title"></h2><span id="hub-pipelines-desc" class="hub-sec-desc"></span></div></div><div id="hub-pipelines-grid" class="hub-pipelines-grid"></div></div>
-    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-modular-title"></h2><span id="hub-modular-desc" class="hub-sec-desc"></span></div></div><div id="hub-modular-grid" class="hub-modular-grid"></div></div>
-    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-tmpl-title"></h2><span id="hub-tmpl-desc" class="hub-sec-desc"></span></div></div><div id="hub-tmpl-grid" class="hub-tmpl-groups"></div></div>
-    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-skills-title"></h2><span id="hub-skills-desc" class="hub-sec-desc"></span></div></div><div id="hub-skills-grid" class="hub-skills-grid"></div></div>
-    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-vfx-title"></h2><span id="hub-vfx-desc" class="hub-sec-desc"></span></div><div id="hub-vfx-filters" class="hub-filters" role="group"></div></div><div id="hub-vfx-grid" class="hub-vfx-grid"></div></div>
-    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-ref-title"></h2></div></div><div class="hub-ref-grid"><div class="hub-ref-card"><h3 id="hub-actions-title"></h3><div id="hub-actions-list" class="hub-actions-grid"></div></div><div class="hub-ref-card"><h3 id="hub-luts-title"></h3><div id="hub-luts-list" style="display:flex;flex-direction:column;gap:8px"></div></div></div></div>
+    <div id="hub-panel-global" class="hub-panel" role="tabpanel" aria-labelledby="hub-tab-global">
+      <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-pipelines-title"></h2><span id="hub-pipelines-desc" class="hub-sec-desc"></span></div></div><div id="hub-pipelines-grid" class="hub-pipelines-grid"></div></div>
+      <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-modular-title"></h2><span id="hub-modular-desc" class="hub-sec-desc"></span></div></div><div id="hub-modular-grid" class="hub-modular-grid"></div></div>
+      <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-tmpl-title"></h2><span id="hub-tmpl-desc" class="hub-sec-desc"></span></div></div><div id="hub-tmpl-grid" class="hub-tmpl-groups"></div></div>
+      <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-skills-title"></h2><span id="hub-skills-desc" class="hub-sec-desc"></span></div></div><div id="hub-skills-grid" class="hub-skills-grid"></div></div>
+      <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-vfx-title"></h2><span id="hub-vfx-desc" class="hub-sec-desc"></span></div><div id="hub-vfx-filters" class="hub-filters" role="group"></div></div><div id="hub-vfx-grid" class="hub-vfx-grid"></div></div>
+      <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-ref-title"></h2></div></div><div class="hub-ref-grid"><div class="hub-ref-card"><h3 id="hub-actions-title"></h3><div id="hub-actions-list" class="hub-actions-grid"></div></div><div class="hub-ref-card"><h3 id="hub-luts-title"></h3><div id="hub-luts-list" style="display:flex;flex-direction:column;gap:8px"></div></div></div></div>
+    </div>
+    <div id="hub-panel-workspace" class="hub-panel" role="tabpanel" aria-labelledby="hub-tab-workspace" hidden>
+      <div id="hub-workspace-section" class="hub-sec">
+        <div class="hub-sec-head">
+          <div class="hub-sec-title"><h2 id="hub-workspace-title"></h2><span id="hub-workspace-desc" class="hub-sec-desc"></span></div>
+          <button id="hub-workspace-refresh" type="button" class="pxs-btn header-btn"></button>
+        </div>
+        <div id="hub-workspace-grid" class="hub-tmpl-grid" hidden></div>
+        <div id="hub-workspace-empty" class="hub-empty">
+          <h3 id="hub-workspace-empty-title" class="hub-empty-title"></h3>
+          <p id="hub-workspace-empty-desc" class="hub-empty-desc"></p>
+        </div>
+      </div>
+    </div>
   </section>
 
   <div id="overlay-scrim" hidden></div>
@@ -367,7 +399,11 @@
   const codePath = $('code-path'), codeSnippet = $('code-snippet'), codeCopy = $('code-copy'), codeStatus = $('code-status');
   const codeTabs = { html: $('code-tab-html'), js: $('code-tab-js'), react: $('code-tab-react') };
   const hub = $('hub'), hubBrand = $('hub-brand'), hubTitle = $('hub-title'), hubVersion = $('hub-version'), hubSubtitle = $('hub-subtitle');
+  const hubTabbar = $('hub-tabbar'), hubTabs = $('hub-tabs'), hubTabGlobal = $('hub-tab-global'), hubTabGlobalLabel = $('hub-tab-global-label');
+  const hubTabWs = $('hub-tab-workspace'), hubTabWsLabel = $('hub-tab-workspace-label'), hubTabWsCount = $('hub-tab-workspace-count');
+  const hubPanelGlobal = $('hub-panel-global'), hubPanelWs = $('hub-panel-workspace');
   const hubWsSec = $('hub-workspace-section'), hubWsTitle = $('hub-workspace-title'), hubWsDesc = $('hub-workspace-desc'), hubWsGrid = $('hub-workspace-grid');
+  const hubWsRefresh = $('hub-workspace-refresh'), hubWsEmpty = $('hub-workspace-empty'), hubWsEmptyTitle = $('hub-workspace-empty-title'), hubWsEmptyDesc = $('hub-workspace-empty-desc');
   const hubPipelinesTitle = $('hub-pipelines-title'), hubPipelinesDesc = $('hub-pipelines-desc'), hubPipelinesGrid = $('hub-pipelines-grid');
   const hubModularTitle = $('hub-modular-title'), hubModularDesc = $('hub-modular-desc'), hubModularGrid = $('hub-modular-grid');
   const hubSkillsTitle = $('hub-skills-title'), hubSkillsDesc = $('hub-skills-desc'), hubSkillsGrid = $('hub-skills-grid');
@@ -398,6 +434,7 @@
     selectedKey: null, builtinRigs: [], workspaceRigs: [], modularRigs: [],
     dir: null, dirError: null, focusPath: null, listRequested: false,
     hubFilter: 'all', hubVfxId: null, hubVfxSlow: false, hubVfxPaper: false,
+    hubTab: 'global', workspaceListed: false,
     hubTmplId: null, hubInspectMode: false, resumeOnAuxPane: false, currentRigSha256: null,
   };
 
@@ -488,9 +525,12 @@
   }
   function drawHubFrame(now) {
     const frz = reduced();
-    for (const it of hubVfxCanvases) if (it.d && it.d.frames.length) paintFit(it.c, it.d.frames[frz ? 0 : Math.floor(now / it.d.frameDuration) % it.d.frames.length], 88, 52);
-    for (const [id, e] of hubTmplCanvases) { const c = hubTmplCache.get(id); if (c && c.frames.length) paintFit(e.c, c.frames[frz ? 0 : Math.floor(now / c.duration) % c.frames.length], 96, 84); }
-    for (const [p, e] of hubWsCanvases) { const c = hubWsCache.get(p); if (c && c.frames.length) paintFit(e.c, c.frames[frz ? 0 : Math.floor(now / c.duration) % c.frames.length], 96, 84); }
+    if (state.hubTab === 'global') {
+      for (const it of hubVfxCanvases) if (it.d && it.d.frames.length) paintFit(it.c, it.d.frames[frz ? 0 : Math.floor(now / it.d.frameDuration) % it.d.frames.length], 88, 52);
+      for (const [id, e] of hubTmplCanvases) { const c = hubTmplCache.get(id); if (c && c.frames.length) paintFit(e.c, c.frames[frz ? 0 : Math.floor(now / c.duration) % c.frames.length], 96, 84); }
+    } else {
+      for (const [p, e] of hubWsCanvases) { const c = hubWsCache.get(p); if (c && c.frames.length) paintFit(e.c, c.frames[frz ? 0 : Math.floor(now / c.duration) % c.frames.length], 96, 84); }
+    }
     if (state.hubVfxId && !vfxModal.hidden) { const d = decodeHubVfx(state.hubVfxId); if (d && d.frames.length) paintFit(vfxModalCanvas, d.frames[frz ? 0 : Math.floor(now / (state.hubVfxSlow ? d.frameDuration * 2 : d.frameDuration)) % d.frames.length], 160, 140, 4); }
     if (state.hubTmplId && !tmplModal.hidden) { const c = hubTmplCache.get(state.hubTmplId); if (c && c.frames.length) paintFit(tmplModalCanvas, c.frames[frz ? 0 : Math.floor(now / c.duration) % c.frames.length], 160, 140); }
   }
@@ -671,13 +711,41 @@
     wb.setPlayEnabled(true, true);
     renderOverlays();
   }
+  function renderHubTabs() {
+    const isWs = state.hubTab === 'workspace';
+    const count = hubProjectRigs().length;
+    sa(hubTabs, 'aria-label', t('hubTabsLabel'));
+    hubTabGlobalLabel.textContent = t('hubTabGlobal');
+    hubTabWsLabel.textContent = t('hubTabWorkspace');
+    sa(hubTabGlobal, 'aria-selected', !isWs); sa(hubTabGlobal, 'tabindex', isWs ? -1 : 0);
+    sa(hubTabWs, 'aria-selected', isWs); sa(hubTabWs, 'tabindex', isWs ? 0 : -1);
+    hubTabWsCount.textContent = String(count); hubTabWsCount.hidden = count === 0;
+    hubPanelGlobal.hidden = isWs; hubPanelWs.hidden = !isWs;
+  }
+  function setHubTab(next) {
+    const tab = next === 'workspace' ? 'workspace' : 'global';
+    if (state.hubTab === tab) return;
+    state.hubTab = tab;
+    if (state.hubVfxId || state.hubTmplId) { closeHubModals(); renderOverlays(); }
+    renderHubTabs();
+    if (typeof hub.scrollTop === 'number') hub.scrollTop = 0;
+    drawHubFrame(Date.now());
+    if (tab === 'workspace' && state.handshakeDone && state.layoutMode === 'global') {
+      if (!state.workspaceListed && !state.listRequested) void refreshListings(false);
+      else void loadHubWorkspaceRigs();
+    }
+  }
   function renderHubWorkspace() {
     hubWsCanvases.clear(); cl(hubWsGrid);
     const items = hubProjectRigs();
-    hubWsSec.hidden = items.length === 0;
-    if (!items.length) return;
     hubWsTitle.textContent = t('hubWorkspace');
     hubWsDesc.textContent = t('hubWorkspaceDesc');
+    hubWsRefresh.textContent = t('hubWorkspaceRefresh'); sa(hubWsRefresh, 'aria-label', t('refresh'));
+    hubWsEmptyTitle.textContent = t('hubWorkspaceEmptyTitle');
+    hubWsEmptyDesc.textContent = t('hubWorkspaceEmptyDesc');
+    hubTabWsCount.textContent = String(items.length); hubTabWsCount.hidden = items.length === 0;
+    hubWsGrid.hidden = items.length === 0; hubWsEmpty.hidden = items.length > 0;
+    if (!items.length) return;
     const badge = t('hubWorkspaceBadge');
     for (const r of items) {
       const card = mk('button', 'hub-tmpl-card'); card.type = 'button'; sa(card, 'data-workspace-path', r.path);
@@ -695,7 +763,7 @@
     }
   }
   async function loadHubWorkspaceRigs() {
-    if (!state.handshakeDone || state.layoutMode !== 'global') return;
+    if (!state.handshakeDone || state.layoutMode !== 'global' || state.hubTab !== 'workspace') return;
     const tasks = [];
     for (const r of hubProjectRigs()) {
       if (hubWsCache.has(r.path) || hubWsInflight.has(r.path)) continue;
@@ -723,6 +791,7 @@
     hubVfxTitle.textContent = t('secVfx'); hubVfxDesc.textContent = t('secVfxDesc');
     hubTmplTitle.textContent = t('secProfiles'); hubTmplDesc.textContent = t('secProfilesDesc');
     hubRefTitle.textContent = t('secRef'); hubActionsTitle.textContent = t('secActions'); hubLutsTitle.textContent = t('secPalettes');
+    renderHubTabs();
     renderHubWorkspace();
     renderHubPipelines();
     cl(hubSkillsGrid);
@@ -796,7 +865,7 @@
     const prev = state.layoutMode; state.layoutMode = layoutMode({ displayMode: state.displayMode }, state.hostCapabilities);
     const isG = state.layoutMode === 'global';
     sa(app, 'data-mode', state.layoutMode); if (app.dataset) app.dataset.mode = state.layoutMode;
-    hub.hidden = !isG; hubBrand.hidden = !isG; bodyWrap.hidden = isG; auxSwitcher.hidden = isG; copilotFooter.hidden = isG;
+    hubTabbar.hidden = !isG; hub.hidden = !isG; hubBrand.hidden = !isG; bodyWrap.hidden = isG; auxSwitcher.hidden = isG; copilotFooter.hidden = isG;
     backToHubBtn.hidden = isG || !state.hubInspectMode; backToHubBtn.textContent = t('backToHub');
     refreshBtn.hidden = isG; detailsToggle.hidden = isG; codeToggle.hidden = isG;
     state.canMessage = UI.canSendChatMessage(state.hostCapabilities, state.displayMode) && !isG;
@@ -814,7 +883,7 @@
       if (state.switcherMenuOpen) { state.switcherMenuOpen = false; renderSwitcherMenu(); }
       hideConflict(); wb.closeDrawer(); wb.closeExport(); composer.close(); renderRefine(); setStatus('', false);
       if (prev !== 'global' || !hubSkillsGrid.children.length) renderHub();
-      startHubLoop(); if (state.handshakeDone) { loadVfxBank(); loadHubTemplates(); loadHubWorkspaceRigs(); }
+      startHubLoop(); if (state.handshakeDone) { loadVfxBank(); loadHubTemplates(); if (state.hubTab === 'workspace') loadHubWorkspaceRigs(); }
     } else {
       stopHubLoop(); closeHubModals();
       if (prev === 'global') {
@@ -938,11 +1007,11 @@
   }
   function applyListings(bRaw, wRaw, mRaw) {
     if (Array.isArray(bRaw)) state.builtinRigs = bRaw.filter((x) => x && x.id).map((x) => ({ kind: 'builtin', id: x.id, label: x.label || x.id, default: x.default === true, key: 'builtin:' + x.id }));
-    if (Array.isArray(wRaw)) state.workspaceRigs = wRaw.filter((x) => x && x.path).map((x) => ({ kind: 'path', id: x.id || x.path, path: x.path, label: UI.rigDisplayTitle({ entryLabel: x.label, entryPath: x.path, fallback: x.path.split('/').pop() || x.path }), key: 'path:' + x.path }));
+    if (Array.isArray(wRaw)) { state.workspaceListed = true; state.workspaceRigs = wRaw.filter((x) => x && x.path).map((x) => ({ kind: 'path', id: x.id || x.path, path: x.path, label: UI.rigDisplayTitle({ entryLabel: x.label, entryPath: x.path, fallback: x.path.split('/').pop() || x.path }), key: 'path:' + x.path })); }
     if (Array.isArray(mRaw)) state.modularRigs = mRaw.filter((x) => x && x.id).map((x) => ({ kind: 'builtin', id: x.id, label: x.label || x.id, pipeline: x.pipeline || 'modular-64', key: 'builtin:' + x.id }));
     if (state.focusPath && !state.workspaceRigs.some((r) => r.path === state.focusPath)) state.workspaceRigs.unshift({ kind: 'path', id: state.focusPath, path: state.focusPath, label: UI.rigDisplayTitle({ entryPath: state.focusPath, fallback: state.focusPath }), key: 'path:' + state.focusPath });
     renderLibrary();
-    if (state.layoutMode === 'global') { renderHubWorkspace(); if (state.handshakeDone) loadHubWorkspaceRigs(); }
+    if (state.layoutMode === 'global') { renderHubWorkspace(); if (state.handshakeDone && state.hubTab === 'workspace') loadHubWorkspaceRigs(); }
     else pickSelection();
   }
   function pickSelection() {
@@ -1010,6 +1079,7 @@
       if (state.hubInspectMode) wb.setPlayEnabled(false, true);
       state.displayMode = ctx.displayMode;
       state.hubInspectMode = false;
+      if (ctx.displayMode === 'global' || ctx.displayMode === 'fullscreen') state.hubTab = 'global';
     }
     i18n.applyHostContext(ctx, navLike); renderText();
   }
@@ -1024,6 +1094,18 @@
   ev(vfxBdToggle, 'click', () => { state.hubVfxPaper = !state.hubVfxPaper; renderVfxModal(); });
   ev(vfxCopyId, 'click', () => state.hubVfxId && copyHubText(state.hubVfxId, state.hubVfxId));
   ev(vfxCopyBind, 'click', () => state.hubVfxId && copyHubText(UI.formatJsonCompact(UI.buildVfxBindJson({ vfxId: state.hubVfxId, socket: 'center', layer: 'front', triggerFrame: 0 })), t('vfxCopyBind')));
+  ev(hubTabGlobal, 'click', () => setHubTab('global'));
+  ev(hubTabWs, 'click', () => setHubTab('workspace'));
+  for (const [el, other, targetTab] of [[hubTabGlobal, hubTabWs, 'workspace'], [hubTabWs, hubTabGlobal, 'global']]) {
+    ev(el, 'keydown', (e) => {
+      if (e && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+        e.preventDefault && e.preventDefault();
+        setHubTab(targetTab);
+        other.focus && other.focus();
+      }
+    });
+  }
+  ev(hubWsRefresh, 'click', () => { if (!state.handshakeDone) return; hubWsCache.clear(); void refreshListings(true); });
   ev(tmplOpenWb, 'click', () => { void openTmplInWorkbench(); });
   ev(backToHubBtn, 'click', () => { state.loadToken++; state.loading = false; wb.setPlayEnabled(false, true); state.hubInspectMode = false; updateChatAvailability(); renderOverlays(); syncLayoutOnResize(); });
   ev(tmplCopyPrompt, 'click', () => { const f = findHubTmplSpec(state.hubTmplId); if (f) copyHubText(f.kind === 'modular' ? UI.buildModularPrompt(f.spec, i18n.locale) : UI.buildStarterPrompt(f.spec, i18n.locale), f.spec.id); });
@@ -1064,7 +1146,7 @@
     applyHostContext(bridge.hostContext || {});
     state.handshakeDone = true; state.ready = true; sendSizeChanged();
     loadVfxBank();
-    if (state.layoutMode === 'global') { renderHub(); startHubLoop(); loadHubTemplates(); loadHubWorkspaceRigs(); } else refreshListings(false);
+    if (state.layoutMode === 'global') { renderHub(); startHubLoop(); loadHubTemplates(); if (state.hubTab === 'workspace') loadHubWorkspaceRigs(); } else refreshListings(false);
   }).catch((e) => setStatus('Host bridge unavailable: ' + (e && e.message ? e.message : 'unknown error'), true));
   setTimeout(() => { if (state.layoutMode === 'aux_pane' && state.handshakeDone && !state.rig && !state.loading && !state.builtinRigs.length && !state.workspaceRigs.length) selectEntry({ kind: 'builtin', id: DEFAULT_RIG_ID, label: DEFAULT_RIG_ID, default: true, key: 'builtin:' + DEFAULT_RIG_ID }); }, 1500);
 })();
