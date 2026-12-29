@@ -1,13 +1,16 @@
 ---
 name: pxs-action-create
-description: Use when authoring or revising a custom `pxs-action/1` keyframe spec for a PXS-Rig profile — action id and taxonomy metadata, weapon socket, card emission, raw sheet generation and extraction, and compile integration through `rig pack` or `rig compile`. Not for the end-to-end or step-by-step character pipeline (`pxs-create`) or export formats (`pxs-character-export`).
+description: Use when authoring or revising a custom action for a PXS-Rig profile, either AIGC-Native `pxs-action/1` keyframe specs (action id, taxonomy metadata, weapon socket, card emission, extraction, and `rig pack` or `rig compile`) or Zero-AIGC `64×64` modular `ModularAnimationSpec` keyframes (`modular list`, `modular compile`). Not for the end-to-end or step-by-step character pipeline (`pxs-create`) or export formats (`pxs-character-export`).
 ---
 
 # pxs-action-create
 
 ## Load Order
 
-Use this skill when an action no preset covers has to exist on a `pxs-rig-character/1` rig: define it, author the `pxs-action/1` keyframes, emit its card (`pxs-gen ref --action`), generate and extract the raw sheet (`pxs-gen extract`), compile it (`pxs-gen rig pack`, or `pxs-gen rig compile` on the layered path) and verify it.
+Use this skill when an action no preset covers has to exist on a `pxs-rig-character/1` rig. Pick the track that matches the rig pipeline:
+
+- **Track A (AIGC-Native `pxs-action/1`):** follow Steps 1–7 below (author `pxs-action/1`, run `pxs-gen ref --action`, generate and run `pxs-gen extract`, compile via `pxs-gen rig pack` or `pxs-gen rig compile`, then verify).
+- **Track B (Zero-AIGC `64×64` Modular `ModularAnimationSpec`):** read `references/zero-aigc-modular-action.md`, author the custom animation inside `RecipeBundleInput.animations`, compile with `pxs-gen modular compile --recipe <file.json> --out <file.pxsrig>`, then jump to Step 7 (`rig inspect`, PXS Studio Play Mode and transparent `GIF89a`, or CLI preview).
 
 `../pxs-create/SKILL.md` owns character creation and the step-by-step CLI pipeline, including image channels and `ref`/`rig pack` defaults. `../pxs-create/references/advanced-cli-and-layered.md` holds incremental `rig pack --base`, `extract` telemetry and the full `layered` compile-config rules. Open `../pxs-character-export/SKILL.md` for `pxs-gen export`.
 
@@ -40,8 +43,8 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - Adding to an existing bundle: `pxs-gen rig pack --base <existing.rig.json|.pxsrig> --action <actionId>=<rawPath>@<action.json> [--outfit-id <id>] --out <rig.json>` merges the new action while leaving untouched actions and outfits byte-identical; `--id` and `--profile` default to the base bundle's.
    - Layered path, or any profile other than `side_chibi_64` (the `@` spec form is single-direction `side_chibi_64` only): add an `actions[]` entry to the compile config and run `pxs-gen rig compile --config <file> --out <file>`. A single-direction entry carries `id`, `rawPath`, `baseRawPath` and `keyframes`; a multi-direction entry carries `directions.<dir>` with per-direction `rawPath`, `baseRawPath` and optional `keyframes`. Setting `baseComposition: 'complete'` in the config gives the 24-color zero-ghosting result. Rules: `../pxs-create/references/advanced-cli-and-layered.md`.
 7. **Verify.** Done when the action plays with the intended socket carry.
-   - `pxs-gen rig stats <file>` and `pxs-gen rig inspect <file>` list the action id with `rle-b64/1` in `codecs`; both accept `.json`, `.rig.json` and `.pxsrig`.
-   - In the AGY Desktop App with the plugin's `studio` MCP server connected, `pxs_preview_rig` previews the bundle inline and `pxs_open_studio` opens the Pixel Atelier v2 PXS Studio workbench (side panel or Global Hub, with direct `slotOverrides` writeback via `pxs_save_rig_overrides` for workspace rigs); CLI fallback is `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--title <str>]`, a self-contained HTML preview built from `packages/studio/`. When the action carries `vfxRefs`, first write a bank with `pxs-gen rig vfx-bank --out <file.json>` and pass it with `--vfx`, or use `--with-default-vfx`.
+   - `pxs-gen rig stats <file>` and `pxs-gen rig inspect <file>` list the action id with `rle-b64/1` in `codecs`; both accept `.json`, `.rig.json` and `.pxsrig` outputs from `rig pack`, `rig compile`, and `modular compile`.
+   - In the AGY Desktop App with the plugin's `studio` MCP server connected, `pxs_preview_rig` previews the bundle inline and `pxs_open_studio` opens the Pixel Atelier v2 PXS Studio workbench (side panel or Global Hub, with **Interactive Play Mode**, **Export PNG & GIF** for transparent animated `GIF89a`, and direct `slotOverrides` writeback via `pxs_save_rig_overrides` for workspace rigs); CLI fallback is `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--title <str>]`, a self-contained HTML preview built from `packages/studio/`. When the action carries `vfxRefs`, first write a bank with `pxs-gen rig vfx-bank --out <file.json>` and pass it with `--vfx`, or use `--with-default-vfx`.
    - Slot calibration the action needs is saved directly via `pxs_save_rig_overrides` in Studio, via `resources/write` in `pxs_view_rig_file`, or through the local server: `pxs-gen preview --slots-file <path>` (`pxs-slot-overrides/1`).
 
 ## Decision Rules
@@ -64,6 +67,7 @@ Errors print canonical JSON `{ code, message, details }` to stderr. Exit codes: 
 
 ## References
 
+- Zero-AIGC modular actions: `references/zero-aigc-modular-action.md` and `../pxs-create/references/zero-aigc-modular-pipeline.md`.
 - Master entry: `../pxs-create/SKILL.md` (and `../pxs-create/references/advanced-cli-and-layered.md`). Sibling skills: `../pxs-character-export/SKILL.md`; consumer integration: `../pxs-use/SKILL.md`.
 - Specs: `.agents/specs/action-taxonomy-and-social.md`, `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/vfx-layer-protocol.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`.
 - Shipped `pxs-action/1` presets: `packages/pipeline/actions/side_chibi_64/`; compiled rigs: `packages/pipeline/rigs/`.
