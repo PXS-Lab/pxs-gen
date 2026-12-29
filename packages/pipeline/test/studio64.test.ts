@@ -500,7 +500,7 @@ test('shipped studio_64_pilot rig matches canonical manifest and S/E/N/W exports
     rigs: Array<{ id: string; profile: string; label: string; data: string; default?: boolean }>;
   };
   assert.equal(manifest.schemaVersion, 'pxs-rigs-manifest/1');
-  assert.deepEqual(manifest.rigs.map((rig) => rig.id), ['side_chibi_64_mvp', 'cozy_48_pilot', 'studio_64_pilot', 'cozy_48_iso8', 'studio_64_iso8', 'chibi_32_iso8', 'heroic_128_pilot', 'quad_pet_64_shiba']);
+  assert.deepEqual(manifest.rigs.map((rig) => rig.id), ['side_chibi_64_mvp', 'cozy_48_pilot', 'studio_64_pilot', 'cozy_48_iso8', 'studio_64_iso8', 'chibi_32_iso8', 'heroic_128_pilot', 'heroic_256_pilot', 'quad_pet_64_shiba']);
   assert.deepEqual(manifest.rigs.find((rig) => rig.id === 'side_chibi_64_mvp'), {
     id: 'side_chibi_64_mvp', profile: 'side_chibi_64', label: 'Side Chibi 64',
     data: './side_chibi_64_mvp/rig.json', default: true,
@@ -522,6 +522,9 @@ test('shipped studio_64_pilot rig matches canonical manifest and S/E/N/W exports
   });
   assert.deepEqual(manifest.rigs.find((rig) => rig.id === 'heroic_128_pilot'), {
     id: 'heroic_128_pilot', profile: 'heroic_128', label: 'Heroic 128', data: './heroic_128_pilot/rig.json',
+  });
+  assert.deepEqual(manifest.rigs.find((rig) => rig.id === 'heroic_256_pilot'), {
+    id: 'heroic_256_pilot', profile: 'heroic_256', label: 'Heroic 256', data: './heroic_256_pilot/rig.json',
   });
   assert.deepEqual(manifest.rigs.find((rig) => rig.id === 'quad_pet_64_shiba'), {
     id: 'quad_pet_64_shiba', profile: 'quad_pet_64', label: 'Quad Pet 64 Shiba', data: './quad_pet_64_shiba/rig.json',

@@ -28,7 +28,7 @@ Look up exact contracts, flags, tables, and shipped assets.
 
 - [Runtime API](./runtime-api.md) documents the 3 package entry points, loaders, `createRigPlayer`, `mountRig`, `RigController`, `drawRigFrame`, the 19 `<pxs-rig>` attributes, properties, methods, events, `resolveSlotSchema`, `evaluateActionAvailability`, and `PROFILE_DIRECTIONS`.
 - [CLI reference](./cli-reference.md) documents every `@pxs-gen/cli` (`pxs-gen`) command, flag, exit code, and all 10 export formats.
-- [Catalog](./catalog.md) documents the 8 shipped rigs, 10 `RIG_PROFILES`, the 14 actions on `side_chibi_64_mvp`, 19 VFX assets, 4 quadruped species, and the command that regenerates the counts.
+- [Catalog](./catalog.md) documents the 9 shipped rigs, 12 `RIG_PROFILES`, the 14 actions on `side_chibi_64_mvp`, 19 VFX assets, 4 quadruped species, and the command that regenerates the counts.
 
 ## Explanation
 

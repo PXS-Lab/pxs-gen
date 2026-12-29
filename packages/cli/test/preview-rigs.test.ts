@@ -154,7 +154,7 @@ test('preview server accepts --bundle .pxsrig with --port/--dist/--slots-file an
   assert.equal(manifestRes.status, 200);
   const manifest = manifestRes.body as unknown as { schemaVersion: string; rigs: { id: string; data: string; default?: boolean }[] };
   assert.equal(manifest.schemaVersion, 'pxs-rigs-manifest/1');
-  assert.equal(manifest.rigs.length, 9);
+  assert.equal(manifest.rigs.length, 10);
   assert.equal(manifest.rigs[0]!.id, 'user_hero');
   assert.equal(manifest.rigs[0]!.default, true);
   assert.equal(manifest.rigs.slice(1).some((rig) => rig.default === true), false);
@@ -191,7 +191,7 @@ test('preview server combines --bundle and --dir (root + one-level scan, schema 
     ['dir_root_rig', 'dir_sub_pxs'],
   );
   assert.equal(dirOnlyManifest.rigs[0]!.default, true);
-  assert.equal(dirOnlyManifest.rigs.length, 10, 'only valid rig.json/*.rig.json/*.pxsrig from root and one-level subdirs');
+  assert.equal(dirOnlyManifest.rigs.length, 11, 'only valid rig.json/*.rig.json/*.pxsrig from root and one-level subdirs');
   await dirOnly.stop();
 
   const combined = await startPreviewServer(t, [

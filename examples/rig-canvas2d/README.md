@@ -1,6 +1,6 @@
 # Rig Canvas 2D demo
 
-Standalone page for `pxs-gen` (source-preserving `Z0–Z8` pixel-art character rig and runtime, PXS-Rig). It mounts `<pxs-rig>` with all eight shipped complete-skin rigs (`side_chibi_64_mvp`, `cozy_48_pilot`, `studio_64_pilot`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128_pilot` and `quad_pet_64_shiba`), drives controls through `<pxs-rig>` attributes and player APIs, and compares a `raw-b64/1` bundle with a transcoded `rle-b64/1` bundle.
+Standalone page for `pxs-gen` (source-preserving `Z0–Z8` pixel-art character rig and runtime, PXS-Rig). It mounts `<pxs-rig>` with all nine shipped complete-skin rigs (`side_chibi_64_mvp`, `cozy_48_pilot`, `studio_64_pilot`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128_pilot`, `heroic_256_pilot` and `quad_pet_64_shiba`), drives controls through `<pxs-rig>` attributes and player APIs, and compares a `raw-b64/1` bundle with a transcoded `rle-b64/1` bundle.
 
 ## Build and imports
 
@@ -38,11 +38,11 @@ The page fetches each shipped rig from `packages/pipeline/rigs/<rig-id>/rig.json
 | Control | DOM id | Element attribute / effect |
 | --- | --- | --- |
 | Rig | `#rig-select` | Switches rig (`applySelectedRig` clears `stage.rig`, repopulates options from the new bundle's `slotSchema`, and calls `mountStage` with the selected codec) |
-| Action | `#action-select` | `action`; defaults to `idle` when present (`side_chibi_64_mvp`, which has 14 actions), else the first `actions` key (`walk` on the other seven shipped bundles) |
-| Direction | `#direction-select` | `direction`; from `player.getDirections()` — `R`/`L` for `side_chibi_64`, `S`/`E`/`N`/`W` for `topdown4` profiles (`cozy_48`, `studio_64`, `chibi_32` and `heroic_128` families), and `S`/`SE`/`E`/`NE`/`N`/`NW`/`W`/`SW` for iso8 profiles and `quad_pet_64` |
+| Action | `#action-select` | `action`; defaults to `idle` when present (`side_chibi_64_mvp`, which has 14 actions), else the first `actions` key (`walk` on the other eight shipped bundles) |
+| Direction | `#direction-select` | `direction`; from `player.getDirections()` — `R`/`L` for `side_chibi_64`, `S`/`E`/`N`/`W` for `topdown4` profiles (`cozy_48`, `studio_64`, `chibi_32`, `heroic_128` and `heroic_256` families), and `S`/`SE`/`E`/`NE`/`N`/`NW`/`W`/`SW` for iso8 profiles and `quad_pet_64` |
 | Outfit | `#outfit-select` | `outfit`; `none` (value `''` → `setOutfit(null)`) plus `bundle.outfits` (all shipped outfits use `composition: 'complete'` with 24-color palettes), defaulting to `bundle.defaultOutfit ?? ''` |
-| Weapon (Main Hand R) | `#weapon-select` | `main-hand` (`''` for `none`); hidden when `hand_R` is not in `equipmentSlots` (hidden on all eight shipped rigs, shown for custom humanoid rigs) |
-| Off hand | `#off-hand-select` | `off-hand` (`''` for `none`); hidden when `hand_L` is not in `equipmentSlots` (hidden on all eight shipped rigs, shown for custom humanoid rigs) |
+| Weapon (Main Hand R) | `#weapon-select` | `main-hand` (`''` for `none`); hidden when `hand_R` is not in `equipmentSlots` (hidden on all nine shipped rigs, shown for custom humanoid rigs) |
+| Off hand | `#off-hand-select` | `off-hand` (`''` for `none`); hidden when `hand_L` is not in `equipmentSlots` (hidden on all nine shipped rigs, shown for custom humanoid rigs) |
 | Float weapon | `#float-weapon-select` | `float-weapon` (`''` for `none`); hidden when `weapon_float` is not in `equipmentSlots` (shown on `side_chibi_64_mvp`, `studio_64_pilot`, `studio_64_iso8`, `chibi_32_iso8` and `quad_pet_64_shiba`) |
 | Back | `#back-select` | `back` (`''` for `none`); hidden when the `back` slot is not in `equipmentSlots` |
 | Hat | `#hat-select` | `hat` (`''` for `none`); hidden when `headgear` is not in `equipmentSlots` or `bundle.hats` is empty (hidden on `side_chibi_64_mvp`) |

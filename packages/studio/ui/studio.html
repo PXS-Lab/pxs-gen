@@ -58,6 +58,12 @@
   .hub-skills-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
   .hub-vfx-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
   .hub-tmpl-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .hub-tmpl-groups { display: flex; flex-direction: column; gap: 16px; }
+  .hub-tmpl-group { display: flex; flex-direction: column; gap: 8px; }
+  .hub-tmpl-group-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .hub-tmpl-group-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--ink); }
+  .hub-tmpl-group-count { padding: 0 6px; height: 18px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); font-size: 10px; display: inline-flex; align-items: center; }
+  .hub-tmpl-group-desc { font-size: 11px; color: var(--ink-3); }
   .hub-ref-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; }
   .hub-pipe-card, .hub-skill-card, .hub-vfx-card, .hub-tmpl-card, .hub-ref-card { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); color: var(--ink); text-align: left; }
   .hub-pipe-card, .hub-skill-card, .hub-vfx-card, .hub-tmpl-card, .switcher-btn { transition: border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease); }
@@ -276,7 +282,7 @@
     <div id="hub-workspace-section" class="hub-sec" hidden><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-workspace-title"></h2><span id="hub-workspace-desc" class="hub-sec-desc"></span></div></div><div id="hub-workspace-grid" class="hub-tmpl-grid"></div></div>
     <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-pipelines-title"></h2><span id="hub-pipelines-desc" class="hub-sec-desc"></span></div></div><div id="hub-pipelines-grid" class="hub-pipelines-grid"></div></div>
     <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-modular-title"></h2><span id="hub-modular-desc" class="hub-sec-desc"></span></div></div><div id="hub-modular-grid" class="hub-modular-grid"></div></div>
-    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-tmpl-title"></h2><span id="hub-tmpl-desc" class="hub-sec-desc"></span></div></div><div id="hub-tmpl-grid" class="hub-tmpl-grid"></div></div>
+    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-tmpl-title"></h2><span id="hub-tmpl-desc" class="hub-sec-desc"></span></div></div><div id="hub-tmpl-grid" class="hub-tmpl-groups"></div></div>
     <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-skills-title"></h2><span id="hub-skills-desc" class="hub-sec-desc"></span></div></div><div id="hub-skills-grid" class="hub-skills-grid"></div></div>
     <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-vfx-title"></h2><span id="hub-vfx-desc" class="hub-sec-desc"></span></div><div id="hub-vfx-filters" class="hub-filters" role="group"></div></div><div id="hub-vfx-grid" class="hub-vfx-grid"></div></div>
     <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-ref-title"></h2></div></div><div class="hub-ref-grid"><div class="hub-ref-card"><h3 id="hub-actions-title"></h3><div id="hub-actions-list" class="hub-actions-grid"></div></div><div class="hub-ref-card"><h3 id="hub-luts-title"></h3><div id="hub-luts-list" style="display:flex;flex-direction:column;gap:8px"></div></div></div></div>
@@ -472,8 +478,11 @@
   }
   function paintFit(c, f, tw, th, force) {
     if (!c || !f || !c.getContext) return;
-    const sc = force || Math.max(1, Math.min(4, Math.floor(Math.min(tw / Math.max(1, f.width), th / Math.max(1, f.height))) || 1));
-    const dw = Math.max(1, f.width) * sc, dh = Math.max(1, f.height) * sc;
+    const fw = Math.max(1, f.width), fh = Math.max(1, f.height);
+    const up = Math.floor(Math.min(tw / fw, th / fh));
+    const maxDim = Math.max(tw, th, 128);
+    const sc = force || (up >= 1 ? Math.min(4, up) : Math.min(1, maxDim / Math.max(fw, fh)));
+    const dw = Math.max(1, Math.round(fw * sc)), dh = Math.max(1, Math.round(fh * sc));
     if (c.width !== dw) c.width = dw; if (c.height !== dh) c.height = dh;
     const ctx = c.getContext('2d');
     if (ctx) { ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, dw, dh); ctx.drawImage(f, 0, 0, dw, dh); }
@@ -631,8 +640,19 @@
     for (const m of UI.MODULAR_RECIPE_SPECS) {
       ap(hubModularGrid, makeTmplCard(m.id, t('modularRefBadge'), zh ? m.labelZh : m.labelEn, `${m.viewportW}×${m.viewportH} · ${m.listedActions}→${m.actionCount}a · ${m.paletteId}`, m.viewportW, m.viewportH, 'data-modular-id'));
     }
-    for (const s of UI.STARTER_TEMPLATE_SPECS) {
-      ap(hubTmplGrid, makeTmplCard(s.id, zh ? UI.PERSPECTIVE_LABELS[s.persp].zh : UI.PERSPECTIVE_LABELS[s.persp].en, zh ? s.labelZh : s.labelEn, `${s.viewportW}×${s.viewportH} · ${s.actionCount}a · ${s.id}`, s.viewportW, s.viewportH, 'data-template-id'));
+    for (const grp of UI.STARTER_DIRECTION_GROUPS) {
+      const items = UI.STARTER_TEMPLATE_SPECS.filter((s) => s.dirGroup === grp.id);
+      if (!items.length) continue;
+      const sec = mk('div', 'hub-tmpl-group'); sa(sec, 'data-template-group', grp.id);
+      const head = mk('div', 'hub-tmpl-group-head');
+      const cnt = mk('span', 'hub-tmpl-group-count pxs-mono', String(items.length)); sa(cnt, 'translate', 'no');
+      ap(head, mk('h3', 'hub-tmpl-group-title', zh ? grp.titleZh : grp.titleEn), cnt, mk('span', 'hub-tmpl-group-desc', zh ? grp.descZh : grp.descEn));
+      const grid = mk('div', 'hub-tmpl-grid');
+      for (const s of items) {
+        ap(grid, makeTmplCard(s.id, zh ? UI.PERSPECTIVE_LABELS[s.persp].zh : UI.PERSPECTIVE_LABELS[s.persp].en, zh ? s.labelZh : s.labelEn, `${s.viewportW}×${s.viewportH} · ${s.actionCount}a · ${s.id}`, s.viewportW, s.viewportH, 'data-template-id'));
+      }
+      ap(sec, head, grid);
+      ap(hubTmplGrid, sec);
     }
   }
   const hubProjectRigs = () => state.workspaceRigs.filter((r) => {

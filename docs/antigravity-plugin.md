@@ -70,7 +70,7 @@ The inline card renders a `346px` preview without embedding `vfx-bank.json` or t
 
 - Both creation pipelines side-by-side (**AIGC-Native NB3** and **Zero-AIGC `64×64` Modular & `base-dress`**) with CLI commands and starter prompts.
 - 2 live-compiled modular recipes (`modular:base_female`, `modular:base_male`, listing 11 animations and compiling to 13 actions) loaded through `pxs_read_rig`.
-- 8 AIGC-Native starter templates with lazy animated thumbnails loaded through `pxs_read_rig`, reference modal, Prompt or `--id <id> --out ... --with-vfx` CLI copy, and one-click **Playtest in Workbench** (`#tmpl-open-wb`).
+- 9 AIGC-Native starter templates grouped by direction mode (**Side-View 2-Way**, **4-Way Top-Down**, **8-Way Isometric & Quadruped**), with lazy animated thumbnails loaded through `pxs_read_rig`, reference modal, Prompt or `--id <id> --out ... --with-vfx` CLI copy, and one-click **Playtest in Workbench** (`#tmpl-open-wb`).
 - The 4 skills with copyable starter prompts.
 - All 19 live VFX previews loaded on demand via `pxs_read_rig({ includeVfxBank: true })`, with filter pills (`all`, `loop`, `once`, `combat`, `move`), a `4x` slow-motion modal, and copy buttons for `vfxId` or bind JSON.
 - Descriptions for 14 action categories and 4 shared RGB palette LUT strips.

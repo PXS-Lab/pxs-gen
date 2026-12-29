@@ -29,13 +29,13 @@ npm install pxs-gen
 
 ## 2. 导出内置模板角色
 
-列出 8 套无需生图的内置预构建模板。
+列出 9 套无需生图的内置预构建模板。
 
 ```bash
 npx -y @pxs-gen/cli rig starter --list
 ```
 
-终端会输出 JSON 数组，包含 `side_chibi_64_mvp`、`cozy_48_pilot`、`studio_64_pilot`、`cozy_48_iso8`、`studio_64_iso8`、`chibi_32_iso8`、`heroic_128_pilot` 和 `quad_pet_64_shiba`。
+终端会输出 JSON 数组，包含 `side_chibi_64_mvp`、`cozy_48_pilot`、`studio_64_pilot`、`cozy_48_iso8`、`studio_64_iso8`、`chibi_32_iso8`、`heroic_128_pilot`、`heroic_256_pilot` 和 `quad_pet_64_shiba`。
 
 导出 `side_chibi_64_mvp` 和内置 VFX 库。
 
@@ -121,7 +121,7 @@ python3 -m http.server 4180 --bind 127.0.0.1
 npx -y @pxs-gen/cli preview --bundle public/rigs/side_chibi_64_mvp/rig.json
 ```
 
-命令会打印 `http://127.0.0.1:4173/`。在浏览器中打开该地址，你的角色会默认排在 8 套内置示例之前，界面进入统一的 Pixel Atelier v2 空间画布工作台，包含「外观」面板（配色、装扮、武器、头饰、特效）、背景与缩放控制、底部播放栏，以及右侧工具栏的「公共特效库」「组件微调」「洋葱皮」「审片辅助」和「导出 PNG 与透明 GIF」。
+命令会打印 `http://127.0.0.1:4173/`。在浏览器中打开该地址，你的角色会默认排在 9 套内置示例之前，界面进入统一的 Pixel Atelier v2 空间画布工作台，包含「外观」面板（配色、装扮、武器、头饰、特效）、背景与缩放控制、底部播放栏，以及右侧工具栏的「公共特效库」「组件微调」「洋葱皮」「审片辅助」和「导出 PNG 与透明 GIF」。
 
 ![深色中文空间画布工作台展示 heroic_128_pilot 圣骑士铠甲、外观面板与公共特效库](../assets/studio-workbench-vfx-zh.png)
 

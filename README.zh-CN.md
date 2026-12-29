@@ -106,7 +106,7 @@ rig.player.setPalette('frost');
 执行 `pnpm run build` 后，可以运行以下两个浏览器示例：
 
 - [examples/game-loop-canvas2d/](./examples/game-loop-canvas2d/) 演示 WASD 移动、`Space` 单次施法或攻击、`1` 至 `4` 调色板切换与 `E` 键装备开关。
-- [examples/rig-canvas2d/](./examples/rig-canvas2d/) 提供覆盖全部 8 套内置角色与编解码对比的交互切换器。
+- [examples/rig-canvas2d/](./examples/rig-canvas2d/) 提供覆盖全部 9 套内置角色与编解码对比的交互切换器。
 
 ### 4. 本地编译零 AIGC 角色
 

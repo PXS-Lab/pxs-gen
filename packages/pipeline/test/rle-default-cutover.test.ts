@@ -70,6 +70,12 @@ const RIGS = [
     rawSha256: '6162f04942fb4892c966927fdc668b5a2b0d4206f2a1ac6d4081921893b43bc9',
   },
   {
+    id: 'heroic_256_pilot',
+    path: 'packages/pipeline/rigs/heroic_256_pilot/rig.json',
+    layers: 3,
+    rawSha256: '0a0eaea90f7effd69eb72a05f90e41a9df66fc551ff02f0ba1ffbcd61af98c6a',
+  },
+  {
     id: 'quad_pet_64_shiba',
     path: 'packages/pipeline/rigs/quad_pet_64_shiba/rig.json',
     layers: 48,

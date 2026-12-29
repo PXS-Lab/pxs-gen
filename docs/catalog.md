@@ -1,6 +1,6 @@
 # Catalog
 
-This reference lists the 8 shipped character rigs, 12 defined `RIG_PROFILES`, the 14 actions on `side_chibi_64_mvp`, the 19 bundled VFX assets, and the 4 quadruped species. All shipped rigs use `composition: 'complete'`, 24-color outfits, omitted `hairLayers`, explicit `slotSchema`, and `rle-b64/1` compression.
+This reference lists the 9 shipped character rigs, 12 defined `RIG_PROFILES`, the 14 actions on `side_chibi_64_mvp`, the 19 bundled VFX assets, and the 4 quadruped species. All shipped rigs use `composition: 'complete'`, omitted `hairLayers`, explicit `slotSchema`, and `rle-b64/1` compression (with 24-color outfits on the 8 outfitted rigs; `heroic_256_pilot` is compiled base-only from the CC0 fine-pixel mannequin).
 
 ## Shipped rigs
 
@@ -15,14 +15,15 @@ Base strips use 24 colors on `side_chibi_64_mvp` and `quad_pet_64_shiba`, and 16
 | `studio_64_iso8` | `studio_64_iso8` | `64x64` | 47 | 159,350 | 1 | `xianxia_robe`, `jade_sword`, `jade_crown` | `weapon_float`, `back`, `head_top` |
 | `chibi_32_iso8` | `chibi_32_iso8` | `32x32` | 47 | 71,362 | 1 | `urban_jacket`, `chibi_wand`, `chibi_beret` | `weapon_float`, `back`, `head_top` |
 | `heroic_128_pilot` | `heroic_128` | `128x128` | 52 | 234,496 | 1 | `paladin_armor`, `paladin_helm_armor` (`full_head`), `paladin_circlet` | `back`, `head_top` |
+| `heroic_256_pilot` | `heroic_256` | `256x256` | 3 | 83,141 | 1 | None (CC0 mannequin) | `back`, `head_top` |
 | `quad_pet_64_shiba` | `quad_pet_64` | `64x64` | 48 | 141,885 | 1 | `adventure_bandana`, `mini_pack`, `spirit_bell`, `tiny_crown` | `weapon_float`, `back`, `head_top` |
-| **Total** | **8 rigs** |  | **368** | **1,112,297** |  |  |  |
+| **Total** | **9 rigs** |  | **371** | **1,195,438** |  |  |  |
 
 ![side_chibi_64_mvp 14-action matrix](./assets/mvp-14-actions-matrix.png)
 
 ## Defined `RIG_PROFILES`
 
-`RIG_PROFILES` defines 12 profiles. `chibi_32`, `heroic_128_iso8`, `heroic_256`, and `heroic_256_iso8` are defined without shipped starter rigs.
+`RIG_PROFILES` defines 12 profiles. `chibi_32`, `heroic_128_iso8`, and `heroic_256_iso8` are defined without shipped starter rigs.
 
 | Profile | Direction mode | Shipped rig |
 | --- | --- | --- |
@@ -35,7 +36,7 @@ Base strips use 24 colors on `side_chibi_64_mvp` and `quad_pet_64_shiba`, and 16
 | `studio_64_iso8` | `iso8` (8 dirs from 5 canonical) | `studio_64_iso8` |
 | `heroic_128` | `topdown4` (`S`, `E`, `N`, `W`) | `heroic_128_pilot` |
 | `heroic_128_iso8` | `iso8` (8 dirs from 5 canonical) | None |
-| `heroic_256` | `topdown4` (`S`, `E`, `N`, `W`) | None |
+| `heroic_256` | `topdown4` (`S`, `E`, `N`, `W`) | `heroic_256_pilot` |
 | `heroic_256_iso8` | `iso8` (8 dirs from 5 canonical) | None |
 | `quad_pet_64` | `quad_iso8` (8 dirs from 5 canonical) | `quad_pet_64_shiba` |
 
@@ -107,7 +108,7 @@ Run this command from the repository root to verify every rig byte size, layer c
 node -e '
 const fs = require("node:fs");
 const path = require("node:path");
-const rigs = ["side_chibi_64_mvp","cozy_48_pilot","studio_64_pilot","cozy_48_iso8","studio_64_iso8","chibi_32_iso8","heroic_128_pilot","quad_pet_64_shiba"];
+const rigs = ["side_chibi_64_mvp","cozy_48_pilot","studio_64_pilot","cozy_48_iso8","studio_64_iso8","chibi_32_iso8","heroic_128_pilot","heroic_256_pilot","quad_pet_64_shiba"];
 const countLayers = (o) => {
 	if (!o || typeof o !== "object") return 0;
 	if (typeof o.indices === "string" && typeof o.width === "number" && typeof o.height === "number") return 1;

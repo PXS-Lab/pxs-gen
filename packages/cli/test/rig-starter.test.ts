@@ -88,10 +88,10 @@ function expectedStarters(): StarterEntry[] {
   });
 }
 
-test('rig starter --list returns all 8 built-in starters with required fields', () => {
+test('rig starter --list returns all 9 built-in starters with required fields', () => {
   const result = assertSuccess<StarterEntry[]>(runCli(['rig', 'starter', '--list']));
   const expected = expectedStarters();
-  assert.equal(result.length, 8);
+  assert.equal(result.length, 9);
   assert.deepEqual(result, expected);
   for (const entry of result) {
     assert.deepEqual(Object.keys(entry).sort(), ['actions', 'cell', 'directions', 'id', 'label', 'profile']);
@@ -106,6 +106,7 @@ test('rig starter --list returns all 8 built-in starters with required fields', 
     'studio_64_iso8',
     'chibi_32_iso8',
     'heroic_128_pilot',
+    'heroic_256_pilot',
     'quad_pet_64_shiba',
   ]);
 });

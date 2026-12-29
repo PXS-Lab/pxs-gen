@@ -31,13 +31,13 @@ Your directory now contains `package.json`, `package-lock.json`, and `node_modul
 
 ## 2. Export a built-in starter rig
 
-List the 8 built-in starters.
+List the 9 built-in starters.
 
 ```bash
 npx -y @pxs-gen/cli rig starter --list
 ```
 
-You should see a JSON array listing `side_chibi_64_mvp`, `cozy_48_pilot`, `studio_64_pilot`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128_pilot`, and `quad_pet_64_shiba`.
+You should see a JSON array listing `side_chibi_64_mvp`, `cozy_48_pilot`, `studio_64_pilot`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128_pilot`, `heroic_256_pilot`, and `quad_pet_64_shiba`.
 
 Export `side_chibi_64_mvp` along with the bundled VFX bank.
 
@@ -123,7 +123,7 @@ Stop the HTTP server with `Ctrl+C`, then open the exported bundle in the loopbac
 npx -y @pxs-gen/cli preview --bundle public/rigs/side_chibi_64_mvp/rig.json
 ```
 
-The command prints `http://127.0.0.1:4173/`. Open that URL in your browser. You should see your character selected by default ahead of the 8 built-in demos inside the unified Pixel Atelier v2 Spatial Canvas Workbench, with the **Appearance** panel (palette, outfit, weapon, headgear, VFX), backdrop and zoom controls, playback transport bar, and the right tool rail for **Shared VFX Library**, **Socket & Layer Tweak**, **Onion Skin**, **Inspect Overlay**, and **PNG Export**.
+The command prints `http://127.0.0.1:4173/`. Open that URL in your browser. You should see your character selected by default ahead of the 9 built-in demos inside the unified Pixel Atelier v2 Spatial Canvas Workbench, with the **Appearance** panel (palette, outfit, weapon, headgear, VFX), backdrop and zoom controls, playback transport bar, and the right tool rail for **Shared VFX Library**, **Socket & Layer Tweak**, **Onion Skin**, **Inspect Overlay**, and **PNG Export**.
 
 ![PXS Studio dark-theme Spatial Canvas Workbench displaying heroic_128_pilot in Paladin Armor with Appearance panel and Shared VFX Library](./assets/studio-workbench-en.png)
 

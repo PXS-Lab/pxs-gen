@@ -20,7 +20,7 @@ Pass `--bundle` to load a primary user rig and `--dir` to scan a folder (root an
 npx -y @pxs-gen/cli preview --bundle ./rigs/hero.pxsrig --dir ./rigs
 ```
 
-The server exposes user rigs through `/api/rigs` and `/api/rigs/<id>`, places your primary `--bundle` first as the default selection ahead of the 8 built-in demos, and serves `.pxsrig` with `Content-Type: application/json; charset=utf-8`.
+The server exposes user rigs through `/api/rigs` and `/api/rigs/<id>`, places your primary `--bundle` first as the default selection ahead of the 9 built-in demos, and serves `.pxsrig` with `Content-Type: application/json; charset=utf-8`.
 
 ## Use the Pixel Atelier v2 Workbench
 

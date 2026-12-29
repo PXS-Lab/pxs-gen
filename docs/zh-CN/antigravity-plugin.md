@@ -70,7 +70,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 - 两条创作管线并列对比（**AIGC 原生 NB3** 与**零 AIGC `64×64` 模块化及 `base-dress`**），附 CLI 命令与起手 Prompt。
 - 2 套通过 `pxs_read_rig` 实时编译的模块化配方（`modular:base_female`、`modular:base_male`，11 项清单 → 编译 13 个动作）。
-- 8 套 AIGC 原生内置模板，通过 `pxs_read_rig` 按需加载动态缩略图，提供选型参考弹窗、Prompt 或 `--id <id> --out ... --with-vfx` CLI 命令复制按钮，以及一键「在工作台试玩」（`#tmpl-open-wb`）。
+- 9 套 AIGC 原生内置模板，按方向模式分为「横版两向」「四向」「八向」三组，通过 `pxs_read_rig` 按需加载动态缩略图，提供选型参考弹窗、Prompt 或 `--id <id> --out ... --with-vfx` CLI 命令复制按钮，以及一键「在工作台试玩」（`#tmpl-open-wb`）。
 - 4 个技能及可一键复制的起手 Prompt。
 - 19 个通过 `pxs_read_rig({ includeVfxBank: true })` 按需加载的公共特效实时预览，支持「全部」「循环」「单次」「战斗斩击」「移动与环境」筛选、`4x` 慢放弹窗，以及「复制 ID」或「复制绑定 JSON」。
 - 14 类动作分类说明和 4 条共享配色 LUT 色带。

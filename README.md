@@ -106,7 +106,7 @@ rig.player.setPalette('frost');
 Run the browser demos after `pnpm run build`:
 
 - [examples/game-loop-canvas2d/](./examples/game-loop-canvas2d/) maps WASD movement, `Space` one-shot cast or attack, `1` to `4` palette switching, and `E` weapon toggling.
-- [examples/rig-canvas2d/](./examples/rig-canvas2d/) provides an interactive switcher across all 8 shipped characters and codecs.
+- [examples/rig-canvas2d/](./examples/rig-canvas2d/) provides an interactive switcher across all 9 shipped characters and codecs.
 
 ### 4. Compile a Zero-AIGC character locally
 

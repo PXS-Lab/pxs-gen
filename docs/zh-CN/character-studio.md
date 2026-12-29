@@ -20,7 +20,7 @@ npx -y @pxs-gen/cli preview
 npx -y @pxs-gen/cli preview --bundle ./rigs/hero.pxsrig --dir ./rigs
 ```
 
-服务器通过 `/api/rigs` 和 `/api/rigs/<id>` 提供用户角色，把主 `--bundle` 默认排在 8 套内置示例之前，并以 `Content-Type: application/json; charset=utf-8` 返回 `.pxsrig` 文件。
+服务器通过 `/api/rigs` 和 `/api/rigs/<id>` 提供用户角色，把主 `--bundle` 默认排在 9 套内置示例之前，并以 `Content-Type: application/json; charset=utf-8` 返回 `.pxsrig` 文件。
 
 ## 使用 Pixel Atelier v2 工作台
 

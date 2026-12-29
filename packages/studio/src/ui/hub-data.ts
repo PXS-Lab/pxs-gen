@@ -1,6 +1,6 @@
 /**
  * Static Global Hub reference metadata (zero bundled rig JSONs).
- * Supports the 4 skills, 19 VFX filters/labels, 8 starter template specs,
+ * Supports the 4 skills, 19 VFX filters/labels, 9 starter template specs,
  * 14 action taxonomy descriptions, and 4 shared RGB LUT swatch strips.
  */
 
@@ -101,10 +101,45 @@ export function vfxMatchesFilter(id: string, asset: VfxAsset | null | undefined,
   return !VFX_COMBAT_IDS.has(id);
 }
 
+export type StarterDirectionGroup = 'side2' | 'dir4' | 'dir8';
+
+export interface StarterDirectionGroupSpec {
+  id: StarterDirectionGroup;
+  titleEn: string;
+  titleZh: string;
+  descEn: string;
+  descZh: string;
+}
+
+export const STARTER_DIRECTION_GROUPS: readonly StarterDirectionGroupSpec[] = [
+  {
+    id: 'side2',
+    titleEn: 'Side-View 2-Way',
+    titleZh: '横版两向',
+    descEn: 'R / L (mirrored) · side-scrolling & platformer',
+    descZh: '左右 2 向（镜像翻转）· 横版动作 / 平台跳跃',
+  },
+  {
+    id: 'dir4',
+    titleEn: '4-Way Top-Down',
+    titleZh: '四向',
+    descEn: 'S / E / N + mirrored W · top-down RPG & fine heroic portraits',
+    descZh: 'S / E / N + 镜像 W · 俯视 4 向与高精立绘',
+  },
+  {
+    id: 'dir8',
+    titleEn: '8-Way Isometric & Quadruped',
+    titleZh: '八向',
+    descEn: '5 canonical (S / SE / E / NE / N) + 3 mirrored · iso8 & quadruped',
+    descZh: '5 主向（S / SE / E / NE / N）+ 3 镜像 · 等距 8 向与四足',
+  },
+];
+
 export interface StarterTemplateSpec {
   id: string;
   profile: string;
-  persp: 'side' | 'iso8' | 'quad' | 'heroic';
+  dirGroup: StarterDirectionGroup;
+  persp: 'side' | 'topdown4' | 'iso8' | 'quad' | 'heroic';
   labelEn: string;
   labelZh: string;
   descEn: string;
@@ -124,6 +159,7 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
   {
     id: 'side_chibi_64_mvp',
     profile: 'side_chibi_64',
+    dirGroup: 'side2',
     persp: 'side',
     labelEn: 'Side Chibi 64',
     labelZh: '横版 Q 版 64',
@@ -142,11 +178,12 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
   {
     id: 'cozy_48_pilot',
     profile: 'cozy_48',
-    persp: 'side',
+    dirGroup: 'dir4',
+    persp: 'topdown4',
     labelEn: 'Cozy 48',
-    labelZh: '舒适横版 48',
-    descEn: 'Compact side-scroller pixel sprite',
-    descZh: '轻量横版像素角色',
+    labelZh: '舒适四向 48',
+    descEn: 'Compact 4-way top-down pixel sprite',
+    descZh: '轻量 4 向俯视像素角色',
     cell: 48,
     viewportW: 48,
     viewportH: 60,
@@ -160,11 +197,12 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
   {
     id: 'studio_64_pilot',
     profile: 'studio_64',
-    persp: 'side',
+    dirGroup: 'dir4',
+    persp: 'topdown4',
     labelEn: 'Studio 64',
-    labelZh: '工作室横版 64',
-    descEn: 'Detailed 64px side-view proportions',
-    descZh: '精细横版比例',
+    labelZh: '工作室四向 64',
+    descEn: 'Detailed 64px 4-way proportions',
+    descZh: '精细 4 向角色比例',
     cell: 64,
     viewportW: 64,
     viewportH: 80,
@@ -176,8 +214,66 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
     cliCommand: 'npx -y @pxs-gen/cli rig starter --id studio_64_pilot --out public/rigs/studio_64_pilot --with-vfx',
   },
   {
+    id: 'heroic_128_pilot',
+    profile: 'heroic_128',
+    dirGroup: 'dir4',
+    persp: 'heroic',
+    labelEn: 'Heroic 128',
+    labelZh: '高精立绘 128',
+    descEn: 'Two outfits + full-helm slot cover',
+    descZh: '双装扮 + 全头盔覆盖槽位',
+    cell: 128,
+    viewportW: 128,
+    viewportH: 148,
+    actionCount: 1,
+    directions: ['S', 'E', 'N'],
+    weapons: [],
+    hats: ['paladin_circlet'],
+    outfits: ['paladin_armor', 'paladin_helm_armor'],
+    cliCommand: 'npx -y @pxs-gen/cli rig starter --id heroic_128_pilot --out public/rigs/heroic_128_pilot --with-vfx',
+  },
+  {
+    id: 'heroic_256_pilot',
+    profile: 'heroic_256',
+    dirGroup: 'dir4',
+    persp: 'heroic',
+    labelEn: 'Heroic 256',
+    labelZh: '高精细像素 256',
+    descEn: 'Fine-pixel 256px CC0 mannequin starter',
+    descZh: '256px 细像素 CC0 灰模示例',
+    cell: 256,
+    viewportW: 256,
+    viewportH: 296,
+    actionCount: 1,
+    directions: ['S', 'E', 'N'],
+    weapons: [],
+    hats: [],
+    outfits: [],
+    cliCommand: 'npx -y @pxs-gen/cli rig starter --id heroic_256_pilot --out public/rigs/heroic_256_pilot --with-vfx',
+  },
+  {
+    id: 'chibi_32_iso8',
+    profile: 'chibi_32_iso8',
+    dirGroup: 'dir8',
+    persp: 'iso8',
+    labelEn: 'Chibi 32 Iso8',
+    labelZh: '迷你等距 32',
+    descEn: 'Retro 32px 8-way sprite',
+    descZh: '复古 32px 8 向精灵',
+    cell: 32,
+    viewportW: 32,
+    viewportH: 40,
+    actionCount: 1,
+    directions: ['S', 'SE', 'E', 'NE', 'N'],
+    weapons: ['chibi_wand'],
+    hats: ['chibi_beret'],
+    outfits: ['urban_jacket'],
+    cliCommand: 'npx -y @pxs-gen/cli rig starter --id chibi_32_iso8 --out public/rigs/chibi_32_iso8 --with-vfx',
+  },
+  {
     id: 'cozy_48_iso8',
     profile: 'cozy_48_iso8',
+    dirGroup: 'dir8',
     persp: 'iso8',
     labelEn: 'Cozy 48 Iso8',
     labelZh: '舒适等距 48',
@@ -196,6 +292,7 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
   {
     id: 'studio_64_iso8',
     profile: 'studio_64_iso8',
+    dirGroup: 'dir8',
     persp: 'iso8',
     labelEn: 'Studio 64 Iso8',
     labelZh: '工作室等距 64',
@@ -212,49 +309,14 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
     cliCommand: 'npx -y @pxs-gen/cli rig starter --id studio_64_iso8 --out public/rigs/studio_64_iso8 --with-vfx',
   },
   {
-    id: 'chibi_32_iso8',
-    profile: 'chibi_32_iso8',
-    persp: 'iso8',
-    labelEn: 'Chibi 32 Iso8',
-    labelZh: '迷你等距 32',
-    descEn: 'Retro 32px 8-way sprite',
-    descZh: '复古 32px 8 向精灵',
-    cell: 32,
-    viewportW: 32,
-    viewportH: 40,
-    actionCount: 1,
-    directions: ['S', 'SE', 'E', 'NE', 'N'],
-    weapons: ['chibi_wand'],
-    hats: ['chibi_beret'],
-    outfits: ['urban_jacket'],
-    cliCommand: 'npx -y @pxs-gen/cli rig starter --id chibi_32_iso8 --out public/rigs/chibi_32_iso8 --with-vfx',
-  },
-  {
-    id: 'heroic_128_pilot',
-    profile: 'heroic_128',
-    persp: 'heroic',
-    labelEn: 'Heroic 128',
-    labelZh: '高精立绘 128',
-    descEn: 'Two outfits + full-helm slot cover',
-    descZh: '双装扮 + 全头盔覆盖槽位',
-    cell: 128,
-    viewportW: 128,
-    viewportH: 148,
-    actionCount: 1,
-    directions: ['S', 'E', 'N'],
-    weapons: [],
-    hats: ['paladin_circlet'],
-    outfits: ['paladin_armor', 'paladin_helm_armor'],
-    cliCommand: 'npx -y @pxs-gen/cli rig starter --id heroic_128_pilot --out public/rigs/heroic_128_pilot --with-vfx',
-  },
-  {
     id: 'quad_pet_64_shiba',
     profile: 'quad_pet_64',
+    dirGroup: 'dir8',
     persp: 'quad',
     labelEn: 'Quad Pet 64 Shiba',
     labelZh: '四足柴犬 64',
-    descEn: '5-way quadruped + dual weapon slots',
-    descZh: '5 向四足 + 双武器挂点',
+    descEn: '8-way quadruped (5 canonical) + dual weapon slots',
+    descZh: '8 向四足（5 主向）+ 双武器挂点',
     cell: 64,
     viewportW: 64,
     viewportH: 72,
@@ -268,10 +330,11 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
 ];
 
 export const PERSPECTIVE_LABELS: Record<StarterTemplateSpec['persp'], { en: string; zh: string }> = {
-  side: { en: 'Side', zh: '横版' },
+  side: { en: 'Side 2-way', zh: '横版 2 向' },
+  topdown4: { en: '4-way', zh: '俯视 4 向' },
   iso8: { en: 'Iso 8-way', zh: '等距 8 向' },
-  quad: { en: 'Quadruped', zh: '四足' },
-  heroic: { en: 'Heroic', zh: '高精立绘' },
+  quad: { en: 'Quad 8-way', zh: '四足 8 向' },
+  heroic: { en: 'Heroic 4-way', zh: '高精 4 向' },
 };
 
 export interface ActionTaxonomySpec {

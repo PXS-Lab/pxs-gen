@@ -10,6 +10,7 @@ import {
   DICTIONARIES,
   HUB_SKILLS,
   SHARED_LUT_STRIPS,
+  STARTER_DIRECTION_GROUPS,
   STARTER_TEMPLATE_SPECS,
   VFX_FILTER_KEYS,
   buildCapabilityGating,
@@ -48,6 +49,7 @@ const BUILTIN_RIG_IDS = [
   'cozy_48_iso8',
   'cozy_48_pilot',
   'heroic_128_pilot',
+  'heroic_256_pilot',
   'quad_pet_64_shiba',
   'side_chibi_64_mvp',
   'studio_64_iso8',
@@ -236,7 +238,7 @@ test('pxs_open_studio scans workspace rigs for { path } and { dir } and rejects 
       typeof rig.path === 'string' && defaultPrefixes.some((prefix) => (rig.path as string).startsWith(prefix))));
     const focusedBuiltinDirRigs = focusedRigs.filter((rig) =>
       typeof rig.path === 'string' && rig.path.startsWith('packages/pipeline/rigs/'));
-    assert.equal(focusedBuiltinDirRigs.length, 8);
+    assert.equal(focusedBuiltinDirRigs.length, 9);
     assert.equal(focusedRigs[0]?.path, samplePath);
     assert.equal(focusedRigs[0]?.id, 'side_chibi_64_mvp');
     assert.ok(focusedBuiltinDirRigs.every((rig) => typeof rig.path === 'string' && rig.path.endsWith('/rig.json')));
@@ -257,20 +259,20 @@ test('pxs_open_studio scans workspace rigs for { path } and { dir } and rejects 
 
     const both = await callTool(client, 'pxs_open_studio', { path: samplePath, dir: 'packages/pipeline/rigs' });
     assert.equal(both.isError, undefined);
-    assert.equal(workspaceRigsOf(both).length, 8);
+    assert.equal(workspaceRigsOf(both).length, 9);
 
     const listDefault = await callTool(client, 'pxs_list_rigs', {});
     assert.equal(listDefault.isError, undefined);
     const listDefaultBuiltin = structuredOf(listDefault).builtinRigs;
     assert.ok(Array.isArray(listDefaultBuiltin));
-    assert.equal(listDefaultBuiltin.length, 8);
+    assert.equal(listDefaultBuiltin.length, 9);
     assert.equal(structuredOf(listDefault).dir, undefined);
     const defaultScanned = workspaceRigsOf(listDefault);
     assert.ok(defaultScanned.every((rig) =>
       typeof rig.path === 'string' && defaultPrefixes.some((prefix) => (rig.path as string).startsWith(prefix))));
     const defaultBuiltinDirRigs = defaultScanned.filter((rig) =>
       typeof rig.path === 'string' && rig.path.startsWith('packages/pipeline/rigs/'));
-    assert.equal(defaultBuiltinDirRigs.length, 8);
+    assert.equal(defaultBuiltinDirRigs.length, 9);
     assert.ok(defaultBuiltinDirRigs.every((rig) => typeof rig.path === 'string' && rig.path.endsWith('/rig.json')));
     assert.deepEqual(defaultBuiltinDirRigs.map((rig) => rig.id).sort(), BUILTIN_RIG_IDS);
     assert.match(textOf(listDefault), /auto-scanned from \.pxs-gen, public\/rigs, packages\/pipeline\/rigs/);
@@ -279,7 +281,7 @@ test('pxs_open_studio scans workspace rigs for { path } and { dir } and rejects 
 
     const listDir = await callTool(client, 'pxs_list_rigs', { dir: 'packages/pipeline/rigs' });
     assert.equal(listDir.isError, undefined);
-    assert.equal(workspaceRigsOf(listDir).length, 8);
+    assert.equal(workspaceRigsOf(listDir).length, 9);
     assert.deepEqual(structuredOf(listDir).dir, 'packages/pipeline/rigs');
 
     const traversalPath = await callTool(client, 'pxs_open_studio', { path: '../outside.json' });
@@ -628,7 +630,12 @@ test('shared Wave 16 atelier foundation exports player, gating, i18n, and Hub me
   assert.deepEqual(Object.keys(DICTIONARIES['en-US']).sort(), Object.keys(DICTIONARIES['zh-CN']).sort());
   assert.equal(HUB_SKILLS.length, 4);
   assert.deepEqual(HUB_SKILLS.map((s) => s.id), ['pxs-create', 'pxs-action-create', 'pxs-character-export', 'pxs-use']);
-  assert.equal(STARTER_TEMPLATE_SPECS.length, 8);
+  assert.equal(STARTER_TEMPLATE_SPECS.length, 9);
+  assert.deepEqual(STARTER_DIRECTION_GROUPS.map((g) => g.id), ['side2', 'dir4', 'dir8']);
+  assert.deepEqual(
+    STARTER_DIRECTION_GROUPS.map((g) => STARTER_TEMPLATE_SPECS.filter((s) => s.dirGroup === g.id).length),
+    [1, 4, 4],
+  );
   assert.equal(ACTION_CATEGORY_SPECS.length, 14);
   assert.equal(SHARED_LUT_STRIPS.length, 4);
   assert.deepEqual(VFX_FILTER_KEYS, ['all', 'loop', 'once', 'combat', 'move']);
