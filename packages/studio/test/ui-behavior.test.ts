@@ -920,16 +920,19 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
   }
 
   function flushTimers(maxMs?: number): number[] {
-    const due: Array<{ id: number; cb: () => void; ms: number }> = [];
-    const remaining: Array<{ id: number; cb: () => void; ms: number }> = [];
-    for (const entry of timers) {
-      if (maxMs === undefined || entry.ms <= maxMs) due.push(entry);
-      else remaining.push(entry);
+    const fired: number[] = [];
+    const candidateIds = new Set(
+      timers.filter((entry) => maxMs === undefined || entry.ms <= maxMs).map((entry) => entry.id),
+    );
+    while (candidateIds.size > 0) {
+      const idx = timers.findIndex((entry) => candidateIds.has(entry.id));
+      if (idx === -1) break;
+      const [entry] = timers.splice(idx, 1);
+      candidateIds.delete(entry!.id);
+      fired.push(entry!.ms);
+      entry!.cb();
     }
-    timers.length = 0;
-    timers.push(...remaining);
-    for (const entry of due) entry.cb();
-    return due.map((entry) => entry.ms);
+    return fired;
   }
 
   return {
@@ -6701,12 +6704,20 @@ test('preview-card surfaces tool-result isError without falling back to default 
   assert.equal(status.classList.contains('error'), true);
   assert.match(status.textContent, /NOT_FOUND|rig file not found/);
   assert.equal(harness.elements.get('rig-title')!.textContent, 'PXS Rig');
+  assert.equal(harness.elements.get('motion-group')!.hidden, true);
+  assert.equal(harness.elements.get('action-menu')!.hidden, true);
+  assert.equal(harness.elements.get('dir-cycle')!.hidden, true);
+  assert.equal(harness.elements.get('play')!.textContent, 'Play');
   assert.equal(harness.elements.get('code-path')!.textContent, '');
   assert.equal(harness.elements.get('code-snippet')!.textContent, '');
   assert.equal(harness.elements.get('use-in-project')!.disabled, true);
   assert.equal(harness.elements.get('refine-toggle')!.disabled, true);
   harness.elements.get('code-toggle')!.dispatch('click');
   assert.equal(harness.elements.get('code-snippet')!.textContent, '', 'Get Code must not expose stale rig after isError');
+  const canvasDrawsAfterError = harness.elements.get('canvas')!.draws.length;
+  harness.elements.get('play')!.dispatch('click');
+  harness.elements.get('play')!.dispatch('click');
+  assert.equal(harness.elements.get('canvas')!.draws.length, canvasDrawsAfterError, 'clicking play after isError must not redraw stale rig');
 
   // Fresh card receiving isError directly never triggers the default fallback.
   const fresh = await runPreview({

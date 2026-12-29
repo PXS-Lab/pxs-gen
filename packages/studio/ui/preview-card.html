@@ -613,7 +613,13 @@
   }
 
   function updateTransportLabels() {
-    if (!player) return;
+    if (!player) {
+      els.play.textContent = t('play');
+      els.play.setAttribute('aria-label', t('play'));
+      els.flip.setAttribute('aria-pressed', 'false');
+      els.dirCycle.hidden = true;
+      return;
+    }
     const playText = player.playing ? t('pause') : t('play');
     els.play.textContent = playText;
     els.play.setAttribute('aria-label', playText);
@@ -777,6 +783,12 @@
     els.frameLabel.textContent = t('frameOf', { i: lastFrame.index + 1, n: lastFrame.count });
     applyStageMaterial();
     if (state.rig) renderActionControl();
+    else {
+      state.actionMenuOpen = false;
+      els.motionGroup.hidden = true;
+      els.actionMenu.hidden = true;
+      els.actionToggle.setAttribute('aria-expanded', 'false');
+    }
     updateTransportLabels();
     renderRefine();
     renderCode();
@@ -951,7 +963,10 @@
       state.directionKey = null;
       state.actionMenuOpen = false;
       lastFrame = { index: 0, count: 1 };
-      if (player) player.stop();
+      if (player) {
+        player.stop();
+        player = null;
+      }
       if (els.canvas && els.canvas.getContext) {
         const ctx = els.canvas.getContext('2d');
         if (ctx && typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, els.canvas.width, els.canvas.height);
