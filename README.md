@@ -38,12 +38,33 @@ npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
 
 ## What it gives you
 
-Both creation pipelines produce the same portable `.pxsrig` bundle. Pick AIGC image generation for custom multi-direction art, or pick the Zero-AIGC local compiler for deterministic builds without image generation.
+Both pipelines write the same `.pxsrig` (`pxs-rig-character/1`) bundle, share PXS Studio, and export to all 10 targets.
 
-| Pipeline | Best for | Image generation | Starter command |
-| --- | --- | --- | --- |
-| AIGC-Native pipeline | 32px to 128px characters, multi-direction views, quadrupeds, custom outfits | AGY `image-generator` (no API key) or your own sheets | `pxs-gen ref --ref1 --profile side_chibi_64 --out ./.pxs-gen/hero/ref1` |
-| Zero-AIGC `64×64` modular pipeline | Deterministic local builds, 28 animations, 2 base recipes, non-destructive dressing | None (local compiler; LLMs can still author recipes) | `pxs-gen modular compile --recipe base_female --out hero.pxsrig` |
+### Pipeline comparison
+
+| Dimension | Zero-AIGC (`modular` and `base-dress`) | AIGC-Native (`ref` and `rig pack`) |
+| --- | --- | --- |
+| Method | Deterministic local compiler | Image generation and grid extraction |
+| Canvas sizes | `64x64` (`side_chibi_64`) | `32x32` to `256x256` (12 profiles) |
+| Directions and forms | Side-view 2 directions, humanoid | 2, 4, and 8 directions; humanoid and quadruped |
+| Actions per build | 13 to 28 compiled at once | 2 to 14 (new sheets per action) |
+| Consistency | Deterministic (`maxLeakPct: 0`) | Probabilistic (Pilot Gate and redraw retries) |
+| API and offline | 0 image calls, offline, CI-ready | AGY `image-generator` (no key) or `gemini-api` |
+| Best fit | Casts, NPCs, outfits, 13-action prototypes | Lead characters, bosses, `128px` and `256px` art, pets |
+| Starter command | `pxs-gen modular compile --recipe base_female --out hero.pxsrig` | `pxs-gen ref --ref1 --profile side_chibi_64 --out ./.pxs-gen/hero/ref1` |
+
+### Generation speed
+
+| Metric | Scope | Zero-AIGC | AIGC-Native | Speedup |
+| --- | --- | ---: | ---: | ---: |
+| Pure compile | 1 character (ideal AIGC, 2 actions) | **0.20 to 0.30 s** | **3 to 10 min** | **700x to 2,500x** |
+| End-to-end (`128px`) | 1 character (13 to 16 vs 2 actions) | **1.1 min** | **30.8 to 74.1 min** | **27x to 65x** |
+| End-to-end (`256px`) | 1 character (13 to 16 vs 2 actions) | **1.1 min** | **96.2 to 114.5 min** | **84x to 100x** |
+| Per frame | 513 frames vs 48 frames | **1.3 s** | **38.5 to 143.2 s** | **29x to 108x** |
+| Outfit variant | 8 `base-dress` outfits (13 actions) | **1.5 to 3.5 min** | **30.8 to 74.1 min** | **9x to 49x** |
+| Targeted edit | Single visual fix | **2.5 min** | **30.8 min** | **12x** |
+
+*Apple Silicon macOS, Node 24: 10 custom modular characters (513 frames) and 8 `base-dress` outfits (360 frames) vs logged `heroic_128` and `heroic_256` runs (48 frames each, including Pilot Gate and retries).*
 
 See the [Catalog](./docs/catalog.md) for all shipped rigs and profiles, or read the [base-dress overlay guide](./skills/pxs-create/references/base-body-dress-pipeline.md) to dress base bodies without changing face, eyes, stance, or timing.
 
