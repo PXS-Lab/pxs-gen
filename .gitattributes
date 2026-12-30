@@ -4,6 +4,8 @@
 *.webp filter=lfs diff=lfs merge=lfs -text
 *.gif filter=lfs diff=lfs merge=lfs -text
 *.vox filter=lfs diff=lfs merge=lfs -text
+*.mp4 filter=lfs diff=lfs merge=lfs -text
+*.webm filter=lfs diff=lfs merge=lfs -text
 # Small PNG test fixtures must be raw blobs so non-LFS CI checkouts can read them.
 packages/pipeline/test/fixtures/import/*.png -filter -diff -merge -text
 packages/pipeline/test/fixtures/*.png -filter -diff -merge -text
