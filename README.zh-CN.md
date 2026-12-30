@@ -9,14 +9,14 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="#快速开始">快速开始</a> · <a href="#使用示例">使用示例</a> · <a href="./docs/zh-CN/README.md">文档</a> · <a href="#面向-ai-agent">面向 AI Agent</a>
+  <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="#快速开始">快速开始</a> · <a href="#如何使用">如何使用</a> · <a href="./docs/zh-CN/README.md">文档</a> · <a href="#面向-ai-agent">面向 AI Agent</a>
 </p>
 
 pxs-gen 用于创作、预览并接入可动画化的像素角色，免去手动切分精灵图和拼凑图层逻辑的麻烦。你可以通过 AIGC 生图或零 AIGC 本地编译产出一个便携的 `.pxsrig` 角色包，在 PXS Studio 中试玩与微调，再直接接入网页或游戏引擎。
 
 ## 快速开始
 
-### Antigravity 插件
+### 1. 安装 Antigravity 插件
 
 需要 Node `>= 22.18.0`。使用 AIGC 原生管线时可直接调用 AGY 内置图像生成器（免 API Key）；使用零 AIGC 模块化管线或接入已有角色包时，无需图像生成器。
 
@@ -24,17 +24,11 @@ pxs-gen 用于创作、预览并接入可动画化的像素角色，免去手动
 agy plugin install https://github.com/PXS-Lab/pxs-gen
 ```
 
-起手提示词：`帮我创建一个横版像素冒险者角色并接入当前游戏页面`
+### 2. 在 PXS 全局工具箱中复制起手 Prompt
 
-### npm 与 CLI
+在 Antigravity 中打开 **PXS Studio**，即可进入 **PXS 全局工具箱**（无需打开工作区也能使用）。选择创作管线、内置模板或技能，点击 **复制 Prompt** 并粘贴到对话中，即可开始创作角色。
 
-安装 `pxs-gen`，导出带特效的内置模板角色，并在本地预览工作台中打开。
-
-```bash
-npm install pxs-gen
-npx -y @pxs-gen/cli rig starter --id side_chibi_64_mvp --out public/rigs/hero --with-vfx
-npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
-```
+![在 PXS 全局工具箱中点击「复制 Prompt」获取起手提示词](./docs/assets/studio-global-hub-copy-prompt-zh.png)
 
 ## 核心能力
 
@@ -68,10 +62,6 @@ npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
 
 完整内置角色与规格见《[内置目录](./docs/zh-CN/catalog.md)》；如需在不改动素体面部、眼神、站姿与动作时序的前提下叠层换装，见《[素体叠层指南](./skills/pxs-create/references/base-body-dress-pipeline.md)》。
 
-| `side_chibi_64_mvp` 14 动作矩阵 | `quad_pet_64_shiba` 八方向矩阵 |
-| --- | --- |
-| ![side_chibi_64_mvp 14 动作矩阵](./docs/assets/mvp-14-actions-matrix.png) | ![quad_pet_64_shiba 八方向矩阵](./docs/assets/quadpet-8dir-matrix.png) |
-
 ![零 AIGC 64×64 模块化 base_female 与 base_male 动画](./docs/assets/modular-64-showcase.png)
 
 *本地编译的 `base_female` 与 `base_male` 确定性动画，无需图像生成。*
@@ -92,10 +82,22 @@ npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
 
 <details>
 <summary>展开全宽「PXS 全局工具箱」视图</summary>
-<img src="./docs/assets/studio-global-hub-live-zh.png" alt="AGY Desktop App 中运行的中文版 PXS 全局工具箱" width="100%" />
+<img src="./docs/assets/studio-global-hub-live-zh.png" alt="深色中文版 PXS 全局工具箱，展示全局资产与当前项目标签页、9 套按方向分组模板、4 个技能与 19 个实时特效预览" width="100%" />
 </details>
 
-## 使用示例
+## 如何使用
+
+### 0. 安装 npm 包
+
+在项目中安装 `pxs-gen` 以加载并渲染 `.pxsrig` 角色包。如果还没有现成角色包，也可以通过 CLI 导出内置模板并在本地预览工作台中查看：
+
+```bash
+npm install pxs-gen
+
+# 可选：导出带特效的内置模板角色并启动本地预览工作台
+npx -y @pxs-gen/cli rig starter --id side_chibi_64_mvp --out public/rigs/hero --with-vfx
+npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
+```
 
 ### 1. 直接嵌入 HTML（`<pxs-rig>`）
 
@@ -148,6 +150,8 @@ npx -y @pxs-gen/cli preview --bundle hero.pxsrig --out-html preview.html --with-
 ```
 
 ### 6. 在 Antigravity 中通过提示词驱动全流程
+
+可直接从 **PXS 全局工具箱** 一键复制起手 Prompt，或在对话中按需调整：
 
 - AIGC 原生创作：`帮我创建一个横版像素冒险者角色并接入当前游戏页面`
 - 零 AIGC 模块化编译：`用 pxs-create 把模块化配方 base_female 编译为 .pxsrig 并在 PXS Studio 中预览`
