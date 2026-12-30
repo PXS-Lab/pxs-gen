@@ -14,6 +14,8 @@
 
 pxs-gen creates, previews, and ships animated pixel-art characters without manual sprite-sheet slicing or fragile layer glue. Build one portable `.pxsrig` bundle with AIGC image generation or the Zero-AIGC local compiler, test it in PXS Studio, and ship it anywhere.
 
+https://github.com/user-attachments/assets/35713117-f4ab-4227-8a00-1c27ca78322d
+
 ## Quick start
 
 ### 1. Install the Antigravity plugin
