@@ -14,6 +14,8 @@
 
 pxs-gen 用于创作、预览并接入可动画化的像素角色，免去手动切分精灵图和拼凑图层逻辑的麻烦。你可以通过 AIGC 生图或零 AIGC 本地编译产出一个便携的 `.pxsrig` 角色包，在 PXS Studio 中试玩与微调，再直接接入网页或游戏引擎。
 
+https://github.com/user-attachments/assets/35713117-f4ab-4227-8a00-1c27ca78322d
+
 ## 快速开始
 
 ### 1. 安装 Antigravity 插件
