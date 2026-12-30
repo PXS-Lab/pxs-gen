@@ -38,12 +38,33 @@ npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
 
 ## 核心能力
 
-两条创作管线都输出同一个可移植的 `.pxsrig` 角色包。需要定制多视角美术时使用 AIGC 原生管线；需要无需图像生成、结果可复现的本地编译时使用零 AIGC 模块化管线。
+两条管线都输出统一的 `.pxsrig`（`pxs-rig-character/1`）角色包，共用 PXS Studio 与全部 10 种导出格式。
 
-| 管线 | 适用场景 | 图像生成方式 | 起始命令 |
-| --- | --- | --- | --- |
-| AIGC 原生管线 | 32px 至 128px 角色、多视角、四足宠物与定制装扮 | AGY `image-generator`（免 API Key）或自有精灵图 | `pxs-gen ref --ref1 --profile side_chibi_64 --out ./.pxs-gen/hero/ref1` |
-| 零 AIGC `64×64` 模块化管线 | 纯本地确定性构建、28 套动画、2 套素体配方与无损叠层换装 | 无需生图（本地确定性编译，可由大模型编写配方与叠层） | `pxs-gen modular compile --recipe base_female --out hero.pxsrig` |
+### 管线对比
+
+| 对比维度 | 零 AIGC 管线（`modular` 与 `base-dress`） | AIGC 原生管线（`ref` 与 `rig pack`） |
+| --- | --- | --- |
+| 实现方式 | 本地确定性编译 | 图像生成与格网提取 |
+| 画幅规格 | `64×64`（`side_chibi_64`） | `32×32` 至 `256×256`（12 个规格） |
+| 视角与形态 | 横版 2 方向，人形素体 | 2 / 4 / 8 方向，人形与四足 |
+| 动作支持 | 一次编译 13 至 28 个动作 | 预设 2 至 14 个动作（按动作补图） |
+| 一致性 | 确定性输出（`maxLeakPct: 0`） | 概率性生成（需 Pilot Gate 与重绘重试） |
+| 接口与离线 | 0 次生图调用，可离线与 CI 构建 | AGY `image-generator`（免 Key）或 `gemini-api` |
+| 适用场景 | 群像、NPC、多套换装与 13 动作原型 | 主角、Boss、`128px` / `256px` 立绘与宠物 |
+| 起始命令 | `pxs-gen modular compile --recipe base_female --out hero.pxsrig` | `pxs-gen ref --ref1 --profile side_chibi_64 --out ./.pxs-gen/hero/ref1` |
+
+### 生成速度
+
+| 对比项 | 对比范围 | 零 AIGC | AIGC 原生 | 提速倍数 |
+| --- | --- | ---: | ---: | ---: |
+| 纯编译 | 单角色（对照理想 2 动作无重试） | **0.20~0.30 s** | **3~10 min** | **700~2,500×** |
+| 端到端（`128px`） | 单角色（13~16 动作对照 2 动作） | **1.1 min** | **30.8~74.1 min** | **27~65×** |
+| 端到端（`256px`） | 单角色（13~16 动作对照 2 动作） | **1.1 min** | **96.2~114.5 min** | **84~100×** |
+| 单帧吞吐 | 513 帧对照 48 帧 | **1.3 s** | **38.5~143.2 s** | **29~108×** |
+| 单套换装 | 8 套 `base-dress`（13 动作） | **1.5~3.5 min** | **30.8~74.1 min** | **9~49×** |
+| 局部修改 | 单点视觉修正 | **2.5 min** | **30.8 min** | **12×** |
+
+*采样环境：Apple Silicon macOS、Node 24。零 AIGC 基于 10 个模块化角色（513 帧）与 8 套 `base-dress` 外观（360 帧）；AIGC 原生基于 `heroic_128` 与 `heroic_256` 实产日志（各 48 帧，含 Pilot Gate 与重试退避）。*
 
 完整内置角色与规格见《[内置目录](./docs/zh-CN/catalog.md)》；如需在不改动素体面部、眼神、站姿与动作时序的前提下叠层换装，见《[素体叠层指南](./skills/pxs-create/references/base-body-dress-pipeline.md)》。
 
