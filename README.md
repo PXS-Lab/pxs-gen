@@ -9,14 +9,14 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="#quick-start">Quick Start</a> · <a href="#examples">Examples</a> · <a href="./docs/README.md">Docs</a> · <a href="#for-ai-agents">For AI Agents</a>
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="#quick-start">Quick Start</a> · <a href="#how-to-use">How to use</a> · <a href="./docs/README.md">Docs</a> · <a href="#for-ai-agents">For AI Agents</a>
 </p>
 
 pxs-gen creates, previews, and ships animated pixel-art characters without manual sprite-sheet slicing or fragile layer glue. Build one portable `.pxsrig` bundle with AIGC image generation or the Zero-AIGC local compiler, test it in PXS Studio, and ship it anywhere.
 
 ## Quick start
 
-### Antigravity plugin
+### 1. Install the Antigravity plugin
 
 Requires Node `>= 22.18.0`. The built-in AGY image generator needs no API key for AIGC-Native creation, and it is optional for Zero-AIGC modular builds and integration.
 
@@ -24,17 +24,11 @@ Requires Node `>= 22.18.0`. The built-in AGY image generator needs no API key fo
 agy plugin install https://github.com/PXS-Lab/pxs-gen
 ```
 
-Starter prompt: `Create a side-scroller pixel character and integrate it into my game page`
+### 2. Get a starter prompt from PXS Global Hub
 
-### npm and CLI
+Open **PXS Studio** in Antigravity to enter **PXS Global Hub** (works in any workspace, even an empty one). Pick a creation pipeline, starter template, or skill, click **Copy Prompt**, and paste it into chat to start generating your character.
 
-Install `pxs-gen`, generate a starter rig with VFX, and open it in the local preview studio.
-
-```bash
-npm install pxs-gen
-npx -y @pxs-gen/cli rig starter --id side_chibi_64_mvp --out public/rigs/hero --with-vfx
-npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
-```
+![Clicking Copy Prompt in PXS Global Hub to start character creation](./docs/assets/studio-global-hub-copy-prompt-en.png)
 
 ## What it gives you
 
@@ -68,10 +62,6 @@ Both pipelines write the same `.pxsrig` (`pxs-rig-character/1`) bundle, share PX
 
 See the [Catalog](./docs/catalog.md) for all shipped rigs and profiles, or read the [base-dress overlay guide](./skills/pxs-create/references/base-body-dress-pipeline.md) to dress base bodies without changing face, eyes, stance, or timing.
 
-| `side_chibi_64_mvp` 14-action matrix | `quad_pet_64_shiba` 8-direction matrix |
-| --- | --- |
-| ![side_chibi_64_mvp 14-action matrix](./docs/assets/mvp-14-actions-matrix.png) | ![quad_pet_64_shiba 8-direction matrix](./docs/assets/quadpet-8dir-matrix.png) |
-
 ![Zero-AIGC 64×64 modular base_female and base_male animations](./docs/assets/modular-64-showcase.png)
 
 *Deterministic `base_female` and `base_male` animations compiled locally with zero image generation.*
@@ -92,10 +82,22 @@ Open any `.pxsrig` bundle or built-in recipe in PXS Studio to test movement, swi
 
 <details>
 <summary>Open the full-width Global Hub view</summary>
-<img src="./docs/assets/studio-global-hub-en.png" alt="Dark-theme PXS Studio Global Hub displaying 4 skills and 19 live VFX previews" width="100%" />
+<img src="./docs/assets/studio-global-hub-en.png" alt="Dark-theme PXS Studio Global Hub displaying Global Hub and Your Project tabs, 9 direction-grouped starter templates, 4 skills, and 19 live VFX previews" width="100%" />
 </details>
 
-## Examples
+## How to use
+
+### 0. Install the npm package
+
+Install `pxs-gen` in your project to load and render `.pxsrig` bundles. If you want a ready-made rig to test right away, generate a built-in starter with the CLI and open it in the local preview studio:
+
+```bash
+npm install pxs-gen
+
+# Optional: generate a starter rig with VFX and open the local preview studio
+npx -y @pxs-gen/cli rig starter --id side_chibi_64_mvp --out public/rigs/hero --with-vfx
+npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
+```
 
 ### 1. Drop into HTML (`<pxs-rig>`)
 
@@ -148,6 +150,8 @@ npx -y @pxs-gen/cli preview --bundle hero.pxsrig --out-html preview.html --with-
 ```
 
 ### 6. Drive everything by prompt in Antigravity
+
+Copy ready-made prompts from **PXS Global Hub**, or adapt them directly in chat:
 
 - AIGC-Native creation: `Create a side-scroller pixel character and integrate it into my game page`
 - Zero-AIGC modular compile: `Compile modular recipe base_female to .pxsrig and preview it in PXS Studio`
